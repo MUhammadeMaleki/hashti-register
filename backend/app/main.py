@@ -3,23 +3,23 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.attendance import router as attendance_router
+from app.api.admin.attendance import router as attendance_router
+from app.api.admin.cancellations import router as cancellations_router
+from app.api.admin.charges import router as charges_router
+from app.api.admin.events import router as events_router
+from app.api.admin.finance import router as finance_router
+from app.api.admin.guests import router as guests_router
+from app.api.admin.imports import router as import_router
+from app.api.admin.management import router as management_router
+from app.api.admin.payments import router as payments_router
+from app.api.admin.registrations import router as registration_admin_router
+from app.api.admin.reports import router as reports_router
 from app.api.auth import admin_router
 from app.api.auth import router as auth_router
-from app.api.cancellations import router as cancellations_router
-from app.api.charges import router as charges_router
-from app.api.events import router as events_router
-from app.api.finance import guest_router as guest_finance_router
-from app.api.finance import router as finance_router
-from app.api.guests import router as guests_router
 from app.api.health import router
-from app.api.imports import router as import_router
-from app.api.management import router as management_router
-from app.api.payments import router as payments_router
+from app.api.me import router as me_router
+from app.api.public import registration_router as registration_public_router
 from app.api.public import router as public_router
-from app.api.registrations import admin_router as registration_admin_router
-from app.api.registrations import public_router as registration_public_router
-from app.api.reports import router as reports_router
 from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory
 
@@ -50,7 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(registration_public_router)
     application.include_router(registration_admin_router)
     application.include_router(finance_router)
-    application.include_router(guest_finance_router)
+    application.include_router(me_router)
     application.include_router(attendance_router)
     application.include_router(charges_router)
     application.include_router(cancellations_router)

@@ -10,11 +10,11 @@ from pillow_heif import register_heif_opener
 from sqlalchemy import func, select
 from test_management import ORIGIN, login, management_environment, write_headers  # noqa: F401
 
-from app.api import payments as payments_api
 from app.core.database import build_session_factory
 from app.main import create_app
 from app.models import Event, PaymentSubmission, Registration, Wallet, WalletTransaction
 from app.seed import bootstrap_admin
+from app.services import payments as payments_api
 
 
 def guest(client, phone):

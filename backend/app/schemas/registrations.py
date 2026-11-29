@@ -1,0 +1,20 @@
+from pydantic import Field
+
+from app.schemas.base import StrictBody
+
+
+class Member(StrictBody):
+    first_name: str = ""
+    last_name: str = ""
+    phone: str = ""
+
+
+class GroupBody(StrictBody):
+    members: list[Member] = Field(min_length=1, max_length=20)
+
+
+class AdminRegistration(StrictBody):
+    guest_id: int | None = Field(default=None, gt=0)
+    first_name: str | None = None
+    last_name: str | None = None
+    phone: str | None = None

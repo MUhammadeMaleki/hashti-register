@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
-from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,7 +18,8 @@ from app.core.security import (
     refresh_hash,
     verify_password,
 )
-from app.models import AuditLog, AuthSession, Guest, GuestAccount, User, Wallet
+from app.models import AuditLog, AuthSession, Guest, GuestAccount, Wallet
+from app.repositories import auth as auth_repo
 from app.services.guests import normalize_phone
 
 DUMMY_HASH = PasswordHasher().hash("not-an-account-password")
@@ -49,14 +49,15 @@ def audit(
     actor_type: str = "system",
     actor_id: int | None = None,
 ) -> None:
-    session.add(
+    auth_repo.add(
+        session,
         AuditLog(
             actor_type=actor_type,
             actor_id=actor_id,
             action=action,
             entity_type=entity_type,
             entity_id=entity_id,
-        )
+        ),
     )
 
 
@@ -77,33 +78,29 @@ def register_guest(
     for attempt in range(2):
         try:
             with session.begin():
-                if session.scalar(select(GuestAccount.id).where(GuestAccount.phone == normalized)):
+                if auth_repo.guest_account_id_by_phone(session, normalized):
                     raise AuthError("account_exists", 409)
-                guest = session.scalar(
-                    select(Guest).where(Guest.phone == normalized).with_for_update()
-                )
+                guest = auth_repo.guest_by_phone(session, normalized, lock=True)
                 if guest is None:
                     guest = Guest(first_name=first_name, last_name=last_name, phone=normalized)
-                    session.add(guest)
-                    session.flush()
-                    session.add(Wallet(guest_id=guest.id, balance=0))
-                    session.flush()
-                elif session.scalar(select(Wallet.id).where(Wallet.guest_id == guest.id)) is None:
+                    auth_repo.add(session, guest)
+                    auth_repo.flush(session)
+                    auth_repo.add(session, Wallet(guest_id=guest.id, balance=0))
+                    auth_repo.flush(session)
+                elif auth_repo.wallet_id_by_guest_id(session, guest.id) is None:
                     raise AuthError("profile_incomplete", 409)
                 account = GuestAccount(
                     guest_id=guest.id,
                     phone=normalized,
                     password_hash=password_digest,
                 )
-                session.add(account)
-                session.flush()
+                auth_repo.add(session, account)
+                auth_repo.flush(session)
                 audit(session, "auth.guest_registered", "guest_account", account.id)
                 return guest.id, account.id
         except IntegrityError:
             session.rollback()
-            existing = session.scalar(
-                select(GuestAccount.id).where(GuestAccount.phone == normalized)
-            )
+            existing = auth_repo.guest_account_id_by_phone(session, normalized)
             session.rollback()
             if existing is not None or attempt == 1:
                 raise AuthError("account_exists", 409) from None
@@ -124,8 +121,8 @@ def _create_session(
         refresh_token_hash=refresh_hash(token),
         expires_at=datetime.now(UTC) + timedelta(days=REFRESH_DAYS),
     )
-    session.add(record)
-    session.flush()
+    auth_repo.add(session, record)
+    auth_repo.flush(session)
     return AuthTokens(
         access=make_access_token(
             actor_type=actor_type, actor_id=actor_id, session_id=record.id, settings=settings
@@ -143,8 +140,6 @@ def login(
     password: str,
     settings: Settings,
 ) -> tuple[AuthTokens, bool]:
-    model = User if actor_type == "user" else GuestAccount
-    field = User.username if actor_type == "user" else GuestAccount.phone
     if actor_type == "guest":
         try:
             identifier = normalize_phone(identifier)
@@ -154,7 +149,11 @@ def login(
     tokens = None
     must_change = False
     with session.begin():
-        account = session.scalar(select(model).where(field == identifier).with_for_update())
+        account = (
+            auth_repo.user_by_username(session, identifier, lock=True)
+            if actor_type == "user"
+            else auth_repo.guest_account_by_phone(session, identifier, lock=True)
+        )
         now = datetime.now(UTC)
         if account is None or not account.is_active:
             verify_password(DUMMY_HASH, password, settings)
@@ -184,7 +183,7 @@ def login(
             account.locked_until = None
             must_change = actor_type == "guest" and account.must_change_password
             if must_change:
-                account.temp_password_expires_at = None  # one successful login consumes it
+                account.temp_password_expires_at = None
             if actor_type == "guest":
                 account.last_login_at = now
             tokens = _create_session(
@@ -205,24 +204,14 @@ def rotate_refresh(session: Session, *, token: str, settings: Settings) -> AuthT
     result = None
     failed = False
     with session.begin():
-        record = session.scalar(
-            select(AuthSession)
-            .where(AuthSession.refresh_token_hash == refresh_hash(token))
-            .with_for_update()
-        )
+        record = auth_repo.auth_session_by_refresh_hash(session, refresh_hash(token), lock=True)
         now = datetime.now(UTC)
         if record is None:
             failed = True
         elif record.revoked_at is not None:
             if record.replaced_by_session_id is not None:
-                session.execute(
-                    update(AuthSession)
-                    .where(
-                        AuthSession.actor_type == record.actor_type,
-                        AuthSession.actor_id == record.actor_id,
-                        AuthSession.revoked_at.is_(None),
-                    )
-                    .values(revoked_at=now)
+                auth_repo.revoke_actor_sessions(
+                    session, actor_type=record.actor_type, actor_id=record.actor_id, revoked_at=now
                 )
                 audit(session, "auth.refresh_reuse", record.actor_type, record.actor_id)
             failed = True
@@ -230,8 +219,11 @@ def rotate_refresh(session: Session, *, token: str, settings: Settings) -> AuthT
             record.revoked_at = now
             failed = True
         else:
-            model = User if record.actor_type == "user" else GuestAccount
-            actor = session.get(model, record.actor_id)
+            actor = (
+                auth_repo.user_by_id(session, record.actor_id)
+                if record.actor_type == "user"
+                else auth_repo.guest_account_by_id(session, record.actor_id)
+            )
             if actor is None or not actor.is_active:
                 record.revoked_at = now
                 failed = True
@@ -244,10 +236,8 @@ def rotate_refresh(session: Session, *, token: str, settings: Settings) -> AuthT
                     actor_id=record.actor_id,
                     settings=settings,
                 )
-                record.replaced_by_session_id = session.scalar(
-                    select(AuthSession.id).where(
-                        AuthSession.refresh_token_hash == refresh_hash(result.refresh)
-                    )
+                record.replaced_by_session_id = auth_repo.auth_session_id_by_refresh_hash(
+                    session, refresh_hash(result.refresh)
                 )
                 audit(session, "auth.refresh", record.actor_type, record.actor_id)
     if failed or result is None:
@@ -259,25 +249,15 @@ def revoke_session(session: Session, *, token: str | None) -> None:
     if not token:
         return
     with session.begin():
-        record = session.scalar(
-            select(AuthSession)
-            .where(AuthSession.refresh_token_hash == refresh_hash(token))
-            .with_for_update()
-        )
+        record = auth_repo.auth_session_by_refresh_hash(session, refresh_hash(token), lock=True)
         if record and record.revoked_at is None:
             record.revoked_at = datetime.now(UTC)
             audit(session, "auth.logout", record.actor_type, record.actor_id)
 
 
 def revoke_actor_sessions(session: Session, *, actor_type: str, actor_id: int) -> None:
-    session.execute(
-        update(AuthSession)
-        .where(
-            AuthSession.actor_type == actor_type,
-            AuthSession.actor_id == actor_id,
-            AuthSession.revoked_at.is_(None),
-        )
-        .values(revoked_at=datetime.now(UTC))
+    auth_repo.revoke_actor_sessions(
+        session, actor_type=actor_type, actor_id=actor_id, revoked_at=datetime.now(UTC)
     )
 
 
@@ -286,9 +266,7 @@ def issue_guest_temp_password(
 ) -> str:
     password = secrets.token_urlsafe(18)
     with session.begin():
-        account = session.scalar(
-            select(GuestAccount).where(GuestAccount.guest_id == guest_id).with_for_update()
-        )
+        account = auth_repo.guest_account_by_guest_id(session, guest_id, lock=True)
         if account is None or not account.is_active:
             raise AuthError("guest_account_not_found", 404)
         account.password_hash = hash_password(password, settings)
@@ -318,9 +296,12 @@ def change_password(
 ) -> None:
     if len(new_password) < 12:
         raise AuthError("weak_password", 422)
-    model = User if actor.type == "user" else GuestAccount
     with session.begin():
-        account = session.scalar(select(model).where(model.id == actor.id).with_for_update())
+        account = (
+            auth_repo.user_by_id(session, actor.id, lock=True)
+            if actor.type == "user"
+            else auth_repo.guest_account_by_id(session, actor.id, lock=True)
+        )
         if account is None or not account.is_active:
             raise AuthError("invalid_session")
         if actor.type == "guest":

@@ -28,9 +28,10 @@ def checked_workbook(content: bytes):
         raise HTTPException(422, "invalid_import_size")
     try:
         with ZipFile(BytesIO(content)) as archive:
-            if len(archive.infolist()) > 100 or sum(
-                entry.file_size for entry in archive.infolist()
-            ) > MAX_UNCOMPRESSED_BYTES:
+            if (
+                len(archive.infolist()) > 100
+                or sum(entry.file_size for entry in archive.infolist()) > MAX_UNCOMPRESSED_BYTES
+            ):
                 raise HTTPException(422, "invalid_import_size")
         return load_workbook(BytesIO(content), read_only=True, data_only=False)
     except (BadZipFile, OSError, ValueError, KeyError):
@@ -40,8 +41,9 @@ def checked_workbook(content: bytes):
 def preview_token(content: bytes, actor: Actor, settings: Settings, expiry: int) -> str:
     digest = hashlib.sha256(content).hexdigest()
     message = f"{actor.id}:{digest}:{expiry}"
-    signature = hmac.new(settings.auth_secret.get_secret_value().encode(),
-                         message.encode(), hashlib.sha256).hexdigest()
+    signature = hmac.new(
+        settings.auth_secret.get_secret_value().encode(), message.encode(), hashlib.sha256
+    ).hexdigest()
     return f"{expiry}:{signature}"
 
 

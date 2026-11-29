@@ -17,8 +17,13 @@ def _safe(value: object) -> object:
     return value
 
 
-def workbook_bytes(title: str, columns: list[tuple[str, str]], rows: list[dict],
-                   *, total_keys: tuple[str, ...] = ()) -> bytes:
+def workbook_bytes(
+    title: str,
+    columns: list[tuple[str, str]],
+    rows: list[dict],
+    *,
+    total_keys: tuple[str, ...] = (),
+) -> bytes:
     book = Workbook()
     sheet = book.active
     sheet.title = "گزارش"
@@ -46,17 +51,28 @@ def workbook_bytes(title: str, columns: list[tuple[str, str]], rows: list[dict],
         width = min(45, max(16, len(header) * 2 + 4))
         sheet.column_dimensions[get_column_letter(index)].width = width
         if key.endswith("_at") or key.endswith("_date"):
-            for cells in sheet.iter_cols(min_col=index, max_col=index, min_row=3,
-                                         max_row=footer - 1):
+            for cells in sheet.iter_cols(
+                min_col=index, max_col=index, min_row=3, max_row=footer - 1
+            ):
                 for cell in cells:
                     if isinstance(cell.value, (date, datetime)):
-                        cell.number_format = "yyyy-mm-dd hh:mm" if isinstance(
-                            cell.value, datetime) else "yyyy-mm-dd"
-        elif key in total_keys or key.endswith(("_balance", "_debt", "_count")) or key in {
-            "debt", "charges", "discount", "settled", "entry", "orders",
-        }:
-            for cells in sheet.iter_cols(min_col=index, max_col=index, min_row=3,
-                                         max_row=footer):
+                        cell.number_format = (
+                            "yyyy-mm-dd hh:mm" if isinstance(cell.value, datetime) else "yyyy-mm-dd"
+                        )
+        elif (
+            key in total_keys
+            or key.endswith(("_balance", "_debt", "_count"))
+            or key
+            in {
+                "debt",
+                "charges",
+                "discount",
+                "settled",
+                "entry",
+                "orders",
+            }
+        ):
+            for cells in sheet.iter_cols(min_col=index, max_col=index, min_row=3, max_row=footer):
                 for cell in cells:
                     if isinstance(cell.value, int):
                         cell.number_format = "#,##0"

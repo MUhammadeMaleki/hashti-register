@@ -14,6 +14,7 @@
 **/tsconfig.tsbuildinfo
 **/coverage/
 *.log
+outputs/
 
 # The app only uses one Anjoman webfont; keep the full local font package out of Git.
 frontend/src/fonts/anjoman/

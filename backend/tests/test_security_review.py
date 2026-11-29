@@ -8,12 +8,12 @@ from sqlalchemy import func, select
 from test_management import ORIGIN, login, management_environment, write_headers  # noqa: F401
 from test_payments import guest, image_bytes, submit
 
-from app.api import payments as payments_api
 from app.core.database import build_session_factory
 from app.core.security import refresh_hash
 from app.main import create_app
 from app.models import AuditLog, AuthSession, Event, GuestAccount, PaymentSubmission
 from app.seed import bootstrap_admin
+from app.services import payments as payments_api
 
 
 def test_all_sensitive_routes_have_auth_and_mutation_guards():

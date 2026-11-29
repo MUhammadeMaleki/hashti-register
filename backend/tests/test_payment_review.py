@@ -11,7 +11,6 @@ from sqlalchemy import delete, func, select
 from test_management import ORIGIN, login, management_environment, write_headers  # noqa: F401
 from test_payments import guest, submit
 
-from app.api import payments as payments_api
 from app.core.database import build_session_factory
 from app.main import create_app
 from app.models import (
@@ -26,6 +25,7 @@ from app.models import (
     WalletTransaction,
 )
 from app.seed import bootstrap_admin
+from app.services import payments as payments_api
 from app.services.auth import Actor
 from app.services.finance import FinanceError, registration_finance
 from app.services.payment_review import review_payment

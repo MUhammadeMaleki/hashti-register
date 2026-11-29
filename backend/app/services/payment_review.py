@@ -3,17 +3,24 @@
 import hashlib
 from datetime import UTC, datetime
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, EventSecretary, PaymentSubmission, Wallet
+from app.models import AuditLog
+from app.repositories import events as events_repo
+from app.repositories import finance as finance_repo
+from app.repositories import payments as payments_repo
 from app.services.auth import Actor
 from app.services.finance import EffectResult, FinanceError, append_transaction, run_idempotent
 
 
 def review_payment(
-    session: Session, *, payment_id: int, approve: bool, reason: str | None,
-    actor: Actor, key: str,
+    session: Session,
+    *,
+    payment_id: int,
+    approve: bool,
+    reason: str | None,
+    actor: Actor,
+    key: str,
 ) -> EffectResult:
     if actor.type != "user":
         raise FinanceError("forbidden", 403)
@@ -27,16 +34,13 @@ def review_payment(
     payload = {"payment_id": payment_id, "reason": reason}
 
     def effect(current: Session) -> EffectResult:
-        payment = current.scalar(select(PaymentSubmission).where(
-            PaymentSubmission.id == payment_id).with_for_update())
+        payment = payments_repo.payment_for_update(current, payment_id)
         if payment is None:
             raise FinanceError("payment_not_found", 404)
-        if actor.role != "super_admin" and (payment.event_id is None or current.scalar(
-            select(EventSecretary.user_id).where(
-                EventSecretary.event_id == payment.event_id,
-                EventSecretary.user_id == actor.id,
-            )
-        ) is None):
+        if actor.role != "super_admin" and (
+            payment.event_id is None
+            or events_repo.event_secretary_id(current, payment.event_id, actor.id) is None
+        ):
             raise FinanceError("payment_not_found", 404)
         if payment.status != "pending":
             raise FinanceError("payment_already_reviewed")
@@ -48,32 +52,57 @@ def review_payment(
         transaction_id = None
         wallet_balance = None
         if approve:
-            wallet = current.scalar(select(Wallet).where(
-                Wallet.guest_id == payment.guest_id).with_for_update())
+            wallet = finance_repo.wallet_by_guest(current, payment.guest_id, lock=True)
             if wallet is None:
                 raise FinanceError("wallet_not_found", 404)
-            current.flush()
+            finance_repo.flush(current)
             transaction = append_transaction(
-                current, wallet=wallet, type="topup", amount=payment.amount,
-                payment_submission_id=payment.id, actor_type="user", actor_id=actor.id,
-                key=operation + ":" + hashlib.sha256(
-                    f"{actor.id}:{key}".encode()).hexdigest(),
+                current,
+                wallet=wallet,
+                type="topup",
+                amount=payment.amount,
+                payment_submission_id=payment.id,
+                actor_type="user",
+                actor_id=actor.id,
+                key=operation + ":" + hashlib.sha256(f"{actor.id}:{key}".encode()).hexdigest(),
             )
             transaction_id = transaction.id
             wallet_balance = wallet.balance
-        current.add(AuditLog(
-            actor_type="user", actor_id=actor.id, action=operation,
-            entity_type="payment_submission", entity_id=payment.id,
-            before_json=before,
-            after_json={"status": payment.status, "reject_reason": payment.reject_reason},
-            metadata_json={"idempotency_key": key, "transaction_id": transaction_id,
-                           "amount": payment.amount, "event_id": payment.event_id},
-        ))
-        body = {"id": payment.id, "status": payment.status,
-                "reject_reason": payment.reject_reason, "reviewed_by": actor.id,
-                "reviewed_at": payment.reviewed_at.isoformat(),
-                "transaction_id": transaction_id, "wallet_balance": wallet_balance}
+        finance_repo.add(
+            current,
+            AuditLog(
+                actor_type="user",
+                actor_id=actor.id,
+                action=operation,
+                entity_type="payment_submission",
+                entity_id=payment.id,
+                before_json=before,
+                after_json={"status": payment.status, "reject_reason": payment.reject_reason},
+                metadata_json={
+                    "idempotency_key": key,
+                    "transaction_id": transaction_id,
+                    "amount": payment.amount,
+                    "event_id": payment.event_id,
+                },
+            ),
+        )
+        body = {
+            "id": payment.id,
+            "status": payment.status,
+            "reject_reason": payment.reject_reason,
+            "reviewed_by": actor.id,
+            "reviewed_at": payment.reviewed_at.isoformat(),
+            "transaction_id": transaction_id,
+            "wallet_balance": wallet_balance,
+        }
         return EffectResult(200, body, "payment_submission", payment.id)
 
-    return run_idempotent(session, actor_type="user", actor_id=actor.id,
-                          operation=operation, key=key, payload=payload, effect=effect)
+    return run_idempotent(
+        session,
+        actor_type="user",
+        actor_id=actor.id,
+        operation=operation,
+        key=key,
+        payload=payload,
+        effect=effect,
+    )

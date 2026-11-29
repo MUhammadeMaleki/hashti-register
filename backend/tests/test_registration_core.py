@@ -9,11 +9,12 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from test_management import ORIGIN, login, management_environment, write_headers  # noqa: F401
 
-from app.api.registrations import Member, register_one
 from app.core.database import build_session_factory
 from app.main import create_app
 from app.models import Event, EventSecretary, Guest, GuestAccount, Registration, Wallet
+from app.schemas.registrations import Member
 from app.seed import bootstrap_admin
+from app.services.registrations import register_one
 
 
 def counts(session) -> tuple[int, int, int, int]:

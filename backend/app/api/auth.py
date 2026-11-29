@@ -1,7 +1,6 @@
 """Same-origin cookie authentication endpoints."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.orm import Session
 from starlette.responses import JSONResponse
 
@@ -15,6 +14,7 @@ from app.api.dependencies import (
 )
 from app.core.config import Settings
 from app.core.security import REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies
+from app.schemas.auth import AdminLogin, ChangePassword, GuestLogin, GuestRegister
 from app.services.auth import (
     Actor,
     AuthError,
@@ -28,30 +28,6 @@ from app.services.auth import (
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/api/admin", tags=["admin-auth"])
-
-
-class StrictBody(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-
-class AdminLogin(StrictBody):
-    username: str = Field(min_length=1, max_length=100)
-    password: SecretStr
-
-
-class GuestLogin(StrictBody):
-    phone: str = Field(min_length=10, max_length=32)
-    password: SecretStr
-
-
-class GuestRegister(GuestLogin):
-    first_name: str = Field(min_length=1, max_length=100)
-    last_name: str = Field(min_length=1, max_length=100)
-
-
-class ChangePassword(StrictBody):
-    new_password: SecretStr
-    current_password: SecretStr | None = None
 
 
 def auth_failure(error: AuthError) -> HTTPException:
@@ -123,7 +99,8 @@ def guest_login(
 
 
 @router.post(
-    "/refresh", response_model=None,
+    "/refresh",
+    response_model=None,
     dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
 )
 def refresh(

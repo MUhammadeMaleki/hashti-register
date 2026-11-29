@@ -3,31 +3,35 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.models import AuditLog, Event
+from app.repositories import events as events_repo
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 
 
 def lock_numbers(session: Session) -> None:
     """Serialize all number writes within the current PostgreSQL transaction."""
-    session.execute(text("SELECT pg_advisory_xact_lock(720284511)"))
+    events_repo.lock_numbers(session)
 
 
 def is_archived(event: Event, now: datetime | None = None) -> bool:
     now = now or datetime.now(TEHRAN)
-    return bool(event.is_historical_import or event.event_date and (
-        event.event_date < now.date() or
-        event.event_date == now.date() and event.start_time is not None and
-        event.start_time < now.time().replace(tzinfo=None)
-    ))
+    return bool(
+        event.is_historical_import
+        or event.event_date
+        and (
+            event.event_date < now.date()
+            or event.event_date == now.date()
+            and event.start_time is not None
+            and event.start_time < now.time().replace(tzinfo=None)
+        )
+    )
 
 
 def next_number(session: Session) -> int:
-    return (session.scalar(select(func.max(Event.event_number)).where(
-        Event.number_released.is_(False))) or 0) + 1
+    return events_repo.next_event_number(session)
 
 
 def release_and_compact(session: Session, event: Event, *, actor_id: int) -> None:
@@ -36,17 +40,13 @@ def release_and_compact(session: Session, event: Event, *, actor_id: int) -> Non
         return
     freed = event.event_number
     event.number_released = True
-    session.flush()
-    movable = session.scalars(select(Event).where(
-        Event.number_released.is_(False), Event.is_cancelled.is_(False),
-        Event.event_number > freed,
-    ).order_by(Event.event_number, Event.id).with_for_update()).all()
+    events_repo.flush(session)
+    movable = events_repo.movable_events_after(session, freed)
     movable = [row for row in movable if not is_archived(row)]
     if not movable:
         return
     moving_ids = {row.id for row in movable}
-    occupied = set(session.scalars(select(Event.event_number).where(
-        Event.number_released.is_(False), Event.id.not_in(moving_ids))))
+    occupied = events_repo.occupied_event_numbers(session, moving_ids)
     changes = []
     slot = freed
     for row in movable:
@@ -63,11 +63,19 @@ def release_and_compact(session: Session, event: Event, *, actor_id: int) -> Non
     temporary = next_number(session)
     for offset, (row, _, _) in enumerate(changes):
         row.event_number = temporary + offset
-    session.flush()
+    events_repo.flush(session)
     for row, old, new in changes:
         row.event_number = new
-        session.add(AuditLog(actor_type="user", actor_id=actor_id,
-                             action="event.renumbered", entity_type="event", entity_id=row.id,
-                             before_json={"event_number": old},
-                             after_json={"event_number": new}))
-    session.flush()
+        events_repo.add(
+            session,
+            AuditLog(
+                actor_type="user",
+                actor_id=actor_id,
+                action="event.renumbered",
+                entity_type="event",
+                entity_id=row.id,
+                before_json={"event_number": old},
+                after_json={"event_number": new},
+            ),
+        )
+    events_repo.flush(session)
