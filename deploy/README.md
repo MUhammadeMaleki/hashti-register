@@ -25,3 +25,66 @@
 - restore روی production فقط پس از تصمیم مسئول انتشار، توقف نوشتن، بررسی نسخهٔ بکاپ و برنامهٔ جلوگیری از از‌دست‌رفتن داده انجام شود؛ برای رفع صرفِ خطای کد، restore دیتابیس نکنید.
 
 برای بستن H28 هنوز دسترسی سرور/دامنه، build موفق در محیط انتشار، health check روی همان محیط و یک restore واقعی با نتیجهٔ ثبت‌شده لازم است.
+
+## راه‌اندازی و بهره‌برداری ربات‌های بله و تلگرام (بدون Docker/Redis/Celery)
+
+تمام تنظیمات ربات در `/etc/hashti/hashti.env` (خارج از Git، مالک `root:hashti` و مجوز `0640`) مطابق `deploy/env.example` تعریف می‌شوند و هرگز نباید توکن یا Secret واقعی در ریپازیتوری یا لاگ ثبت شود.
+
+### ۱. تنظیم متغیرهای محیطی
+
+- **ربات بله (Webhook):**
+  - `HASHTI_BALE_BOT_ENABLED=true`
+  - `HASHTI_BALE_BOT_TOKEN=<توکن BotFather بله>`
+  - `HASHTI_BALE_BOT_USERNAME=<نام کاربری ربات بدون @>`
+  - `HASHTI_BALE_WEBHOOK_SECRET=<خروجی openssl rand -hex 32>`
+  - `HASHTI_BALE_WEBHOOK_BASE_URL` اختیاری است و در صورت خالی‌بودن از `HASHTI_PUBLIC_ORIGIN` استفاده می‌شود.
+- **ربات تلگرام (Long Polling تک‌نمونه):**
+  - `HASHTI_TELEGRAM_BOT_ENABLED=true`
+  - `HASHTI_TELEGRAM_BOT_TOKEN=<توکن BotFather تلگرام>`
+  - `HASHTI_TELEGRAM_BOT_USERNAME=<نام کاربری ربات بدون @>`
+  - `HASHTI_TELEGRAM_PROXY_URL` اختیاری است و **صرفاً** پروکسی `http://` یا `https://` می‌پذیرد (در صورت وجود VPN سراسری خالی بماند؛ `socks5://` پشتیبانی نمی‌شود).
+  - `HASHTI_TELEGRAM_POLL_TIMEOUT_SECONDS=30`
+
+### ۲. تنظیم Nginx و حفاظت از Secret وب‌هوک بله
+
+- الگوی `deploy/nginx.conf.example` شامل `limit_req_zone ... zone=hashti_bot_webhook:10m rate=60r/m;` در سطح `http` و بلاک اختصاصی `location ^~ /api/bot/webhooks/bale/` پیش از `location /api/` است.
+- این بلاک دارای `access_log off;` (جلوگیری از ثبت Secret در access log Nginx)، `client_max_body_size 1m;`، `proxy_read_timeout 30s;` و Rate Limit اختصاصی است. در لایهٔ برنامه نیز `uvicorn.access` مقدار مسیر `/api/bot/webhooks/bale/{secret}` را خودکار سانسور (`[REDACTED]`) می‌کند.
+- پیش از فعال‌سازی ربات بله حتماً `nginx -t && systemctl reload nginx` اجرا شود.
+
+### ۳. نصب Unitها و Timerهای systemd
+
+```bash
+install -m 0644 /srv/hashti/current/deploy/hashti-bot-dispatch.service /etc/systemd/system/
+install -m 0644 /srv/hashti/current/deploy/hashti-bot-dispatch.timer /etc/systemd/system/
+install -m 0644 /srv/hashti/current/deploy/hashti-bot-cleanup.service /etc/systemd/system/
+install -m 0644 /srv/hashti/current/deploy/hashti-bot-cleanup.timer /etc/systemd/system/
+install -m 0644 /srv/hashti/current/deploy/hashti-telegram-poller.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now hashti-bot-dispatch.timer hashti-bot-cleanup.timer
+```
+
+- **فقط در صورت فعال‌بودن تلگرام (`HASHTI_TELEGRAM_BOT_ENABLED=true`):**
+  ```bash
+  systemctl enable --now hashti-telegram-poller.service
+  ```
+  سرویس Poller به‌صورت تک‌نمونه و با `pg_try_advisory_lock` اجرا می‌شود و هنگام `SIGTERM` تا پایان آپدیت جاری (حداکثر ۴۵ ثانیه) به شکل آرام متوقف می‌گردد.
+- **ثبت Webhook بله (فقط پس از آماده شدن HTTPS و Nginx):**
+  ```bash
+  sudo -u hashti bash -c 'cd /srv/hashti/current/backend && set -a && . /etc/hashti/hashti.env && set +a && .venv/bin/python -m app.bot.cli set-bale-webhook'
+  ```
+
+### ۴. پایش و دستورات عملیاتی روزمره
+
+- بررسی وضعیت تایمرها و سرویس Poller:
+  ```bash
+  systemctl list-timers 'hashti-bot-*'
+  systemctl status hashti-telegram-poller.service
+  journalctl -u hashti-telegram-poller.service -u hashti-bot-dispatch.service -n 100 --no-pager
+  ```
+- اجرای دستی ارسال صف Outbox یا پاک‌سازی دوره‌ای:
+  ```bash
+  systemctl start hashti-bot-dispatch.service
+  systemctl start hashti-bot-cleanup.service
+  ```
+- ردیف‌های ناموفق دائمی یا پس از ۵ تلاش در جدول `bot_outbox` با وضعیت `dead` حفظ می‌شوند تا اپراتور بتواند علت را بررسی کند.
+- پس از هر انتشار جدید، اسکریپت `deploy/update-release-ubuntu-22.04.sh` در صورت فعال‌بودن `hashti-telegram-poller.service` آن را به‌صورت خودکار همراه با `hashti-api.service` و `hashti-web.service` ریستارت می‌کند.

@@ -2,6 +2,8 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    BotLink,
+    BotLinkToken,
     Event,
     EventCharge,
     EventDiscount,
@@ -211,6 +213,10 @@ def guest_has_history(session: Session, guest_id: int, wallet: Wallet | None) ->
             select(PaymentSubmission.id).where(PaymentSubmission.guest_id == guest_id)
         )
         or session.scalar(select(GuestNote.id).where(GuestNote.guest_id == guest_id))
+        or session.scalar(select(BotLink.id).where(BotLink.guest_id == guest_id).limit(1))
+        or session.scalar(
+            select(BotLinkToken.id).where(BotLinkToken.guest_id == guest_id).limit(1)
+        )
         or (
             wallet
             and (

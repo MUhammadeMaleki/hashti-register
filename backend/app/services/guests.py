@@ -203,6 +203,7 @@ def profile(session: Session, guest: Guest) -> dict:
             "id": item.id,
             "amount": item.amount,
             "status": item.status,
+            "source": item.source,
             "event_id": item.event_id,
             "created_at": item.created_at,
         }

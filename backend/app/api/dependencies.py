@@ -16,6 +16,7 @@ from app.repositories import events as events_repo
 from app.repositories import finance as finance_repo
 from app.repositories import payments as payments_repo
 from app.repositories import registrations as registrations_repo
+from app.services.actor import GuestActorContext, web_guest_context
 from app.services.auth import Actor
 
 
@@ -129,6 +130,17 @@ def require_active_guest(actor: Actor = Depends(current_actor)) -> Actor:
     if actor.type != "guest" or actor.must_change_password:
         raise HTTPException(status_code=403, detail="forbidden")
     return actor
+
+
+def require_guest_context(
+    actor: Actor = Depends(require_active_guest), session: Session = Depends(get_db)
+) -> GuestActorContext:
+    account = auth_repo.guest_account_by_id(session, actor.id)
+    if account is None or not account.is_active:
+        raise HTTPException(status_code=403, detail="forbidden")
+    context = web_guest_context(account)
+    session.rollback()
+    return context
 
 
 def require_guest_ownership(

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db, require_browser_origin
+from app.bot.dispatcher import schedule_outbox_dispatch
 from app.schemas.registrations import GroupBody
 from app.services.public import (
     get_public_event,
@@ -54,5 +55,13 @@ def public_settings(session: Session = Depends(get_db)) -> dict:
 @registration_router.post(
     "/events/{event_id}/register", dependencies=[Depends(require_browser_origin)]
 )
-def register(event_id: int, body: GroupBody, session: Session = Depends(get_db)) -> dict:
-    return register_public(session, event_id, body)
+def register(
+    event_id: int,
+    body: GroupBody,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    session: Session = Depends(get_db),
+) -> dict:
+    result = register_public(session, event_id, body)
+    schedule_outbox_dispatch(background_tasks, request)
+    return result

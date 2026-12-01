@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { BotLinksCard } from "@/components/bot-links-card";
+import { SourceBadge } from "@/components/source-badge";
 import { Button, Field } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { financeApi, type GuestProfile, type MyFinance, type WalletTransaction } from "@/lib/finance";
@@ -174,6 +176,7 @@ export default function AccountPage() {
           <nav className="guest-profile-shortcuts" aria-label="دسترسی سریع پروفایل">
             <a href="#registrations">هشتی‌های من <span aria-hidden="true">↙</span></a>
             <a href="#receipts">رسیدهای من <span aria-hidden="true">↙</span></a>
+            <a href="#bot-links">اتصال به ربات <span aria-hidden="true">↙</span></a>
             <a href="#transactions">گردش کیف پول <span aria-hidden="true">↙</span></a>
           </nav>
         </section>
@@ -331,6 +334,7 @@ export default function AccountPage() {
                 `هشتی ${persianDigits(String(data.registrations.find((row) => row.event_id === item.event_id)?.event_number ?? item.event_id))}`}</small></div>
             <span className={`guest-payment-status is-${item.status}`}>
               {item.status === "pending" ? "در انتظار بررسی" : item.status === "approved" ? "تأییدشده" : "ردشده"}</span>
+            {item.source && <SourceBadge kind="payment" source={item.source} />}
             {item.tracking_code && <p>کد پیگیری: {persianDigits(item.tracking_code)}</p>}
             {item.reject_reason && <p>دلیل رد: {item.reject_reason}</p>}
             {item.has_image && <a href={`/receipt/${item.id}`} target="_blank"
@@ -340,6 +344,9 @@ export default function AccountPage() {
         </div>
         </section>
       </div>
+      <section id="bot-links" className="guest-account-panel">
+        <BotLinksCard mode="guest" />
+      </section>
     </>}
   </div></AppShell>;
 }

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { AppShell } from "@/components/app-shell";
+import { BotLinksCard } from "@/components/bot-links-card";
+import { SourceBadge } from "@/components/source-badge";
 import { Button, Card, Field, MoneyField } from "@/components/ui";
 import { GuestFinance, GuestWalletAdjustment } from "@/components/guests/guest-finance";
 import { api, errorMessage } from "@/lib/api";
@@ -210,6 +212,7 @@ export function GuestProfileView({ guestId }: { guestId: number }) {
               <div><small>زمان</small><span>{item.event.event_date ?
                 formatJalali(`${item.event.event_date}T12:00:00Z`) : "تاریخ نامشخص"}</span></div>
               <div><small>حضور</small><span>{attendanceName(item.attendance)}</span></div>
+              <div><small>منبع ثبت‌نام</small><span><SourceBadge kind="registration" source={item.source} /></span></div>
               <div><small>میزبان</small><span>{item.event.hosts || "—"}</span></div>
               <div><small>دبیران</small><span>{item.event.secretaries.join("، ") || "—"}</span></div>
               <div><small>هزینهٔ فعال</small><span>{formatToman(item.active_charge_total)}</span></div>
@@ -238,6 +241,11 @@ export function GuestProfileView({ guestId }: { guestId: number }) {
       </Card></div>
       <div id="guest-wallet" className={styles.sectionCard}>
         <GuestWalletAdjustment profile={profile} onChanged={refreshFinance} />
+      </div>
+      <div id="guest-bot-links" className={styles.sectionCard}>
+        <Card>
+          <BotLinksCard mode="admin-guest" guestId={guestId} />
+        </Card>
       </div>
       </div>
       <div className={styles.profileColumn}>
@@ -318,7 +326,7 @@ export function GuestProfileView({ guestId }: { guestId: number }) {
         <div className={styles.timeline}>{profile.payments.map((payment) =>
           <div className={styles.timelineItem} key={payment.id}>
             <strong>رسید {payment.id.toLocaleString("fa-IR")} · {formatToman(payment.amount)}</strong>
-            <small>{payment.status} · {formatJalali(payment.created_at)}</small>
+            <small>{payment.status} · {formatJalali(payment.created_at)} <SourceBadge kind="payment" source={payment.source} /></small>
           </div>)}</div>
         <h3>تراکنش‌های کیف پول <span>{profile.wallet_transactions.length.toLocaleString("fa-IR")}</span></h3>
         <div className={styles.timeline}>{profile.wallet_transactions.map((transaction) =>

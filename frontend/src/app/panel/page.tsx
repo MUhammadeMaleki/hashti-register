@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/app-shell";
+import { BotLinksCard } from "@/components/bot-links-card";
 import { Today } from "@/components/today";
 import { errorMessage } from "@/lib/api";
 import { formatToman } from "@/lib/format";
@@ -42,5 +43,8 @@ export default function PanelPage() {
       <Link href="/panel/events"><span>هشتی‌ها</span><small>برنامه‌ها و وضعیت حضور</small><span className="dashboard-shortcut-arrow" aria-hidden="true">←</span></Link>
       <Link href="/panel/guests"><span>هشتی‌نشین‌ها</span><small>پروفایل و سوابق</small><span className="dashboard-shortcut-arrow" aria-hidden="true">←</span></Link>
     </nav>
+    <section className="card" aria-label="اتصال به ربات">
+      <BotLinksCard mode="staff" />
+    </section>
   </div></AppShell>;
 }

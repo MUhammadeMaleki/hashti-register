@@ -2,20 +2,14 @@
 
 from sqlalchemy.orm import Session
 
-from app.repositories import auth as auth_repo
 from app.repositories import finance as finance_repo
 from app.repositories import guests as guests_repo
 from app.repositories import registrations as registrations_repo
-from app.services.auth import Actor
 from app.services.finance import registration_finance
 
 
-def guest_id(session: Session, actor: Actor) -> int:
-    return auth_repo.guest_account_by_id(session, actor.id).guest_id
-
-
-def my_registrations(session: Session, owner_id: int) -> list[dict]:
-    rows = registrations_repo.active_guest_registrations(session, owner_id)
+def my_registrations(session: Session, guest_id: int) -> list[dict]:
+    rows = registrations_repo.active_guest_registrations(session, guest_id)
     registrations = []
     for registration, event, location_title in rows:
         state = registration_finance(session, registration.id)
@@ -47,8 +41,8 @@ def my_registrations(session: Session, owner_id: int) -> list[dict]:
     return registrations
 
 
-def my_profile(session: Session, actor: Actor) -> dict:
-    guest = guests_repo.get_guest(session, guest_id(session, actor))
+def my_profile(session: Session, guest_id: int) -> dict:
+    guest = guests_repo.get_guest(session, guest_id)
     return {
         "id": guest.id,
         "first_name": guest.first_name,
@@ -60,10 +54,9 @@ def my_profile(session: Session, actor: Actor) -> dict:
     }
 
 
-def my_wallet(session: Session, actor: Actor) -> dict:
-    owner_id = guest_id(session, actor)
-    wallet = finance_repo.wallet_by_guest(session, owner_id)
-    registrations = my_registrations(session, owner_id)
+def my_wallet(session: Session, guest_id: int) -> dict:
+    wallet = finance_repo.wallet_by_guest(session, guest_id)
+    registrations = my_registrations(session, guest_id)
     return {
         "balance": wallet.balance,
         "event_debts": [
@@ -79,8 +72,8 @@ def my_wallet(session: Session, actor: Actor) -> dict:
     }
 
 
-def my_transactions(session: Session, actor: Actor) -> list[dict]:
-    wallet = finance_repo.wallet_by_guest(session, guest_id(session, actor))
+def my_transactions(session: Session, guest_id: int) -> list[dict]:
+    wallet = finance_repo.wallet_by_guest(session, guest_id)
     rows = finance_repo.wallet_transactions(session, wallet.id)
     return [
         {
@@ -95,10 +88,9 @@ def my_transactions(session: Session, actor: Actor) -> list[dict]:
     ]
 
 
-def my_finance(session: Session, actor: Actor) -> dict:
-    account = auth_repo.guest_account_by_id(session, actor.id)
-    wallet = finance_repo.wallet_by_guest(session, account.guest_id)
-    registrations = my_registrations(session, account.guest_id)
+def my_finance(session: Session, guest_id: int) -> dict:
+    wallet = finance_repo.wallet_by_guest(session, guest_id)
+    registrations = my_registrations(session, guest_id)
     transactions = finance_repo.wallet_transactions(session, wallet.id, limit=50)
     return {
         "wallet_balance": wallet.balance,

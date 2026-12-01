@@ -187,6 +187,7 @@ def list_event_registrations(session: Session, event_id: int, limit: int, offset
                 "phone": guest.phone,
                 "status": registration.status,
                 "attendance": registration.attendance,
+                "source": registration.source,
                 "active_charge_total": state.active_charges,
                 "active_settlements": state.active_settlements,
                 "active_discounts": state.active_discounts,

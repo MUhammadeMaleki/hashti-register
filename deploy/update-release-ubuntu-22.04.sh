@@ -40,6 +40,9 @@ chown -R hashti:hashti "$release/frontend/.next/cache"
 chmod -R go-rwx "$release/frontend/.next/cache"
 ln -sfn "$release" /srv/hashti/current
 systemctl restart hashti-api.service hashti-web.service
+if systemctl is-enabled --quiet hashti-telegram-poller.service 2>/dev/null; then
+  systemctl restart hashti-telegram-poller.service
+fi
 if ! systemctl is-active --quiet hashti-api.service ||
    ! systemctl is-active --quiet hashti-web.service ||
    ! curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-connrefused \
@@ -48,6 +51,9 @@ if ! systemctl is-active --quiet hashti-api.service ||
      http://127.0.0.1:3000/ >/dev/null; then
   ln -sfn "$previous" /srv/hashti/current
   systemctl restart hashti-api.service hashti-web.service
+  if systemctl is-enabled --quiet hashti-telegram-poller.service 2>/dev/null; then
+    systemctl restart hashti-telegram-poller.service
+  fi
   echo 'Health check failed. Previous application release restored.' >&2
   exit 1
 fi

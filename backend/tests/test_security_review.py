@@ -26,7 +26,8 @@ def test_all_sensitive_routes_have_auth_and_mutation_guards():
                   candidate.path.startswith("/api/me"))]
     assert len(routes) >= 77
     auth_guards = {"require_active_admin", "require_super_admin",
-                   "require_event_secretary", "require_active_guest", "current_actor"}
+                   "require_event_secretary", "require_active_guest", "require_guest_context",
+                   "current_actor"}
     for route in routes:
         dependencies = {item.call.__name__ for item in route.dependant.dependencies}
         assert dependencies & auth_guards, route.path

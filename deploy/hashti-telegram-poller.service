@@ -1,0 +1,26 @@
+# Enable only when HASHTI_TELEGRAM_BOT_ENABLED=true in /etc/hashti/hashti.env.
+# Runs as a single sequential instance guarded by a PostgreSQL advisory lock.
+[Unit]
+Description=Hashti Telegram Bot Long Poller
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hashti
+Group=hashti
+WorkingDirectory=/srv/hashti/current/backend
+EnvironmentFile=/etc/hashti/hashti.env
+ExecStart=/srv/hashti/current/backend/.venv/bin/python -m app.bot.cli poll-telegram
+Restart=always
+RestartSec=5
+TimeoutStopSec=45
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/hashti/uploads
+
+[Install]
+WantedBy=multi-user.target

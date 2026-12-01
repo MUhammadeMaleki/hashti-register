@@ -2,7 +2,7 @@ import { api } from "@/lib/api";
 
 export type Payment = {
   id: number; amount: number; tracking_code: string | null; event_id: number | null;
-  status: "pending" | "approved" | "rejected"; reject_reason: string | null;
+  status: "pending" | "approved" | "rejected"; source?: string; reject_reason: string | null;
   has_image: boolean; created_at: string;
 };
 

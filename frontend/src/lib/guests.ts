@@ -31,7 +31,7 @@ export type GuestProfile = GuestSummary & {
     registration_id: number | null; note: string; reason: string | null;
     original_transaction_id: number | null; actor_name: string | null;
     created_at: string }[];
-  payments: { id: number; amount: number; status: string;
+  payments: { id: number; amount: number; status: string; source?: string;
     event_id: number | null; created_at: string }[];
 };
 export type GuestInput = {

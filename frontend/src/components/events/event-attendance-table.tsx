@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, Card } from "@/components/ui";
+import { SourceBadge } from "@/components/source-badge";
 import { EventOrders } from "@/components/events/event-orders";
 import { EventFinanceDialog } from "@/components/events/event-finance-dialog";
 import { errorMessage } from "@/lib/api";
@@ -83,7 +84,7 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
       {rows.map((row) => <tr key={row.id}>
         <td><Link className={`text-link ${styles.guestName}`} href={`/panel/guests/${row.guest_id}`}>
           {row.first_name} {row.last_name}</Link></td><td dir="ltr">{persianDigits(row.phone)}</td>
-        <td>{row.status === "active" ? "فعال" : "لغوشده"}</td>
+        <td>{row.status === "active" ? "فعال" : "لغوشده"} <SourceBadge kind="registration" source={row.source} /></td>
         <td><select className={styles.attendanceSelect} aria-label={`حضور ${row.first_name} ${row.last_name}`}
           value={row.attendance} disabled={cancelled || row.status !== "active" || busyId !== null}
           onChange={(event) => change(row.id, event.target.value as Attendance)}>

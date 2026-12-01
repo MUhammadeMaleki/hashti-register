@@ -1,0 +1,17 @@
+[Unit]
+Description=Hashti Bot Notification Outbox Dispatcher
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hashti
+Group=hashti
+WorkingDirectory=/srv/hashti/current/backend
+EnvironmentFile=/etc/hashti/hashti.env
+ExecStart=/srv/hashti/current/backend/.venv/bin/python -m app.bot.cli dispatch-once
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

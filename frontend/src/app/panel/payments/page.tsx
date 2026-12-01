@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { AppShell } from "@/components/app-shell";
+import { SourceBadge } from "@/components/source-badge";
 import { Button, Card } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { formatJalali, formatToman, persianDigits } from "@/lib/format";
@@ -95,7 +96,7 @@ export default function PaymentsPage() {
       {items.map((item) => <div className="guest-history-item payment-list-item" key={item.id}>
         <ReceiptThumbnail payment={item} />
         <div className="payment-list-details">
-          <p>{item.guest_name} · {formatToman(item.amount)} · {item.event_title ?? "شارژ مستقل"}</p>
+          <p>{item.guest_name} · {formatToman(item.amount)} · {item.event_title ?? "شارژ مستقل"} <SourceBadge kind="payment" source={item.source} /></p>
           <p className="muted">{formatJalali(item.created_at)} · {labels[item.status]}</p>
         </div>
         <Button type="button" className="secondary" onClick={() => selectPayment(item.id)}>
@@ -119,6 +120,7 @@ export default function PaymentsPage() {
           <div><dt>هشتی‌نشین</dt><dd>{selected.guest_name}</dd></div>
           <div><dt>هشتی</dt><dd>{selected.event_title ?? "شارژ مستقل کیف پول"}</dd></div>
           <div><dt>زمان ثبت</dt><dd>{formatJalali(selected.created_at)}</dd></div>
+          {selected.source && <div><dt>منبع ثبت</dt><dd><SourceBadge kind="payment" source={selected.source} /></dd></div>}
           {selected.tracking_code && <div><dt>کد پیگیری</dt>
             <dd dir="ltr">{persianDigits(selected.tracking_code)}</dd></div>}
           {selected.reviewed_at && <div><dt>زمان بررسی</dt><dd>{formatJalali(selected.reviewed_at)}</dd></div>}

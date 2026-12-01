@@ -9,6 +9,7 @@ from app.repositories import auth as auth_repo
 from app.repositories import events as events_repo
 from app.repositories import finance as finance_repo
 from app.repositories import registrations as registrations_repo
+from app.services.actor import GuestActorContext
 from app.services.auth import Actor
 from app.services.finance import (
     EffectResult,
@@ -20,16 +21,32 @@ from app.services.finance import (
     run_idempotent,
 )
 
-
-def _ledger_key(operation: str, actor: Actor, key: str) -> str:
-    return operation + ":" + hashlib.sha256(f"{actor.type}:{actor.id}:{key}".encode()).hexdigest()
+SettlementActor = Actor | GuestActorContext
 
 
-def authorize_registration(session: Session, registration_id: int, actor: Actor) -> int:
+def _actor_type(actor: SettlementActor) -> str:
+    return actor.actor_type if isinstance(actor, GuestActorContext) else actor.type
+
+
+def _actor_id(actor: SettlementActor) -> int:
+    return actor.actor_id if isinstance(actor, GuestActorContext) else actor.id
+
+
+def _ledger_key(operation: str, actor: SettlementActor, key: str) -> str:
+    identity = f"{_actor_type(actor)}:{_actor_id(actor)}:{key}"
+    return operation + ":" + hashlib.sha256(identity.encode()).hexdigest()
+
+
+def authorize_registration(
+    session: Session, registration_id: int, actor: SettlementActor
+) -> int:
     registration = registrations_repo.get_registration(session, registration_id)
     if registration is None:
         raise FinanceError("registration_not_found", 404)
-    if actor.type == "guest":
+    if isinstance(actor, GuestActorContext):
+        if actor.owner_guest_id != registration.guest_id:
+            raise FinanceError("registration_not_found", 404)
+    elif actor.type == "guest":
         account = auth_repo.guest_account_by_id(session, actor.id)
         if account is None or account.guest_id != registration.guest_id:
             raise FinanceError("registration_not_found", 404)
@@ -87,7 +104,7 @@ def settle_registration(
     *,
     registration_id: int,
     amount: int,
-    actor: Actor,
+    actor: SettlementActor,
     key: str,
     discount_amount: int = 0,
     discount_reason: str = "",
@@ -103,7 +120,7 @@ def settle_registration(
         or amount + discount_amount <= 0
     ):
         raise FinanceError("invalid_amount", 422)
-    if discount_amount and (actor.type != "user" or not discount_reason):
+    if discount_amount and (_actor_type(actor) != "user" or not discount_reason):
         raise FinanceError("invalid_discount", 422)
 
     def effect(current: Session) -> EffectResult:
@@ -122,7 +139,7 @@ def settle_registration(
                 registration_id=registration_id,
                 amount=discount_amount,
                 reason=discount_reason,
-                actor_id=actor.id,
+                actor_id=_actor_id(actor),
                 idempotency_key=_ledger_key("discount", actor, key),
             )
             finance_repo.add(current, discount)
@@ -135,22 +152,23 @@ def settle_registration(
                 type="settlement",
                 amount=-amount,
                 registration_id=registration_id,
-                actor_type=actor.type,
-                actor_id=actor.id,
+                actor_type=_actor_type(actor),
+                actor_id=_actor_id(actor),
                 key=_ledger_key("settlement", actor, key),
             )
         after = registration_finance(current, registration_id)
         finance_repo.add(
             current,
             AuditLog(
-                actor_type=actor.type,
-                actor_id=actor.id,
+                actor_type=_actor_type(actor),
+                actor_id=_actor_id(actor),
                 action="registration.settled",
                 entity_type="registration",
                 entity_id=registration_id,
                 before_json={"debt": state.debt, "wallet_balance": wallet.balance + amount},
                 after_json={"debt": after.debt, "wallet_balance": wallet.balance},
                 metadata_json={
+                    **(actor.audit_metadata() if isinstance(actor, GuestActorContext) else {}),
                     "idempotency_key": key,
                     "transaction_id": transaction.id if transaction else None,
                     "discount_id": discount.id if discount else None,
@@ -180,8 +198,8 @@ def settle_registration(
         payload.update({"discount_amount": discount_amount, "discount_reason": discount_reason})
     return run_idempotent(
         session,
-        actor_type=actor.type,
-        actor_id=actor.id,
+        actor_type=_actor_type(actor),
+        actor_id=_actor_id(actor),
         operation="registration.settle",
         key=key,
         payload=payload,

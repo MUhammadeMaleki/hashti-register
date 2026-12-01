@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Hashti Bot Outbox Dispatcher Every Minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Unit=hashti-bot-dispatch.service
+
+[Install]
+WantedBy=timers.target

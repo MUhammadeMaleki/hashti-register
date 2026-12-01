@@ -250,7 +250,9 @@ class Registration(Timestamped, Base):
             "attendance IN ('pending', 'present', 'absent_kept', 'absent_forfeited')",
             name="attendance_valid",
         ),
-        CheckConstraint("source IN ('public', 'admin')", name="source_valid"),
+        CheckConstraint(
+            "source IN ('public', 'admin', 'telegram', 'bale')", name="source_valid"
+        ),
         Index("ix_registrations_event_status", "event_id", "status"),
         Index("ix_registrations_guest_status", "guest_id", "status"),
         Index("ix_registrations_event_attendance", "event_id", "attendance"),
@@ -354,6 +356,7 @@ class PaymentSubmission(Timestamped, Base):
         UniqueConstraint("idempotency_key"),
         CheckConstraint("amount > 0", name="amount_positive"),
         CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="status_valid"),
+        CheckConstraint("source IN ('web', 'telegram', 'bale')", name="source_valid"),
         CheckConstraint(
             "NULLIF(BTRIM(tracking_code), '') IS NOT NULL OR original_receipt_path IS NOT NULL",
             name="evidence_required",
@@ -391,6 +394,7 @@ class PaymentSubmission(Timestamped, Base):
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), server_default="web", nullable=False)
 
 
 class WalletTransaction(Base):
@@ -414,7 +418,9 @@ class WalletTransaction(Base):
             "original_transaction_id IS NULL OR original_transaction_id <> id",
             name="not_self_refund",
         ),
-        CheckConstraint("actor_type IN ('user', 'guest', 'system')", name="actor_type_valid"),
+        CheckConstraint(
+            "actor_type IN ('user', 'guest', 'system', 'bot_guest')", name="actor_type_valid"
+        ),
         Index("ix_wallet_transactions_wallet_created", "wallet_id", "created_at", "id"),
         Index("ix_wallet_transactions_registration_type", "registration_id", "type"),
         Index("ix_wallet_transactions_original", "original_transaction_id"),
@@ -467,7 +473,9 @@ class IdempotencyRequest(Base):
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     __table_args__ = (
-        CheckConstraint("actor_type IN ('user', 'guest', 'system')", name="actor_type_valid"),
+        CheckConstraint(
+            "actor_type IN ('user', 'guest', 'system', 'bot_guest')", name="actor_type_valid"
+        ),
         Index("ix_audit_logs_entity", "entity_type", "entity_id", "created_at"),
         Index("ix_audit_logs_actor", "actor_type", "actor_id", "created_at"),
     )

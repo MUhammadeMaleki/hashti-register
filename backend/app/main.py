@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.admin.attendance import router as attendance_router
+from app.api.admin.bot_links import router as bot_links_router
 from app.api.admin.cancellations import router as cancellations_router
 from app.api.admin.charges import router as charges_router
 from app.api.admin.events import router as events_router
@@ -16,6 +17,8 @@ from app.api.admin.registrations import router as registration_admin_router
 from app.api.admin.reports import router as reports_router
 from app.api.auth import admin_router
 from app.api.auth import router as auth_router
+from app.api.bot_webhooks import install_webhook_log_filter
+from app.api.bot_webhooks import router as bot_webhooks_router
 from app.api.health import router
 from app.api.me import router as me_router
 from app.api.public import registration_router as registration_public_router
@@ -39,9 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             engine.dispose()
 
+    install_webhook_log_filter()
     application = FastAPI(title="Hashti API", version="0.1.0", lifespan=lifespan)
     application.include_router(router, prefix="/api")
     application.include_router(auth_router)
+    application.include_router(bot_webhooks_router)
     application.include_router(admin_router)
     application.include_router(management_router)
     application.include_router(events_router)
@@ -57,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(payments_router)
     application.include_router(reports_router)
     application.include_router(import_router)
+    application.include_router(bot_links_router)
     return application
 
 

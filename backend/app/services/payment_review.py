@@ -10,6 +10,7 @@ from app.repositories import events as events_repo
 from app.repositories import finance as finance_repo
 from app.repositories import payments as payments_repo
 from app.services.auth import Actor
+from app.services.bot_notifications import queue_payment_reviewed
 from app.services.finance import EffectResult, FinanceError, append_transaction, run_idempotent
 
 
@@ -21,6 +22,7 @@ def review_payment(
     reason: str | None,
     actor: Actor,
     key: str,
+    channel: str = "web",
 ) -> EffectResult:
     if actor.type != "user":
         raise FinanceError("forbidden", 403)
@@ -79,12 +81,24 @@ def review_payment(
                 before_json=before,
                 after_json={"status": payment.status, "reject_reason": payment.reject_reason},
                 metadata_json={
+                    "channel": channel,
                     "idempotency_key": key,
                     "transaction_id": transaction_id,
                     "amount": payment.amount,
                     "event_id": payment.event_id,
                 },
             ),
+        )
+        event = (
+            payments_repo.payment_event(current, payment.event_id)
+            if payment.event_id is not None
+            else None
+        )
+        queue_payment_reviewed(
+            current,
+            payment=payment,
+            event=event,
+            wallet_balance=wallet_balance,
         )
         body = {
             "id": payment.id,

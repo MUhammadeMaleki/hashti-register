@@ -20,6 +20,7 @@ from app.core.security import (
 )
 from app.models import AuditLog, AuthSession, Guest, GuestAccount, Wallet
 from app.repositories import auth as auth_repo
+from app.services.bot_links import revoke_guest_bot_access
 from app.services.guests import normalize_phone
 
 DUMMY_HASH = PasswordHasher().hash("not-an-account-password")
@@ -259,6 +260,34 @@ def revoke_actor_sessions(session: Session, *, actor_type: str, actor_id: int) -
     auth_repo.revoke_actor_sessions(
         session, actor_type=actor_type, actor_id=actor_id, revoked_at=datetime.now(UTC)
     )
+
+
+def set_guest_account_active(
+    session: Session, *, guest_id: int, is_active: bool, actor: Actor
+) -> bool:
+    with session.begin():
+        account = auth_repo.guest_account_by_guest_id(session, guest_id, lock=True)
+        if account is None:
+            raise AuthError("guest_account_not_found", 404)
+        account.is_active = is_active
+        if not is_active:
+            revoke_actor_sessions(session, actor_type="guest", actor_id=account.id)
+            revoke_guest_bot_access(
+                session,
+                guest_id=guest_id,
+                reason="guest_account_deactivated",
+                actor_type="user",
+                actor_id=actor.id,
+            )
+        audit(
+            session,
+            "guest_account.updated",
+            "guest_account",
+            account.id,
+            actor_type="user",
+            actor_id=actor.id,
+        )
+        return account.is_active
 
 
 def issue_guest_temp_password(

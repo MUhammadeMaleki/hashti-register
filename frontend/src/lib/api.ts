@@ -81,6 +81,13 @@ const messages: Record<string, string> = {
   invalid_import_preview: "پیش‌نمایش منقضی شده یا فایل تغییر کرده است؛ دوباره بررسی کنید.",
   payment_already_reviewed: "این رسید قبلاً بررسی شده است. فهرست را تازه کنید.",
   invalid_reject_reason: "دلیل رد بیش از حد طولانی است.",
+  bot_link_not_found: "اتصال فعالی برای این پیام‌رسان ثبت نشده است.",
+  invalid_platform: "پیام‌رسان انتخاب‌شده معتبر نیست.",
+  token_invalid: "لینک یا کد اتصال نامعتبر، منقضی یا قبلاً استفاده‌شده است.",
+  profile_already_linked: "این پروفایل قبلاً به اکانت دیگری در این پیام‌رسان متصل شده است.",
+  platform_account_already_linked: "این اکانت پیام‌رسان به پروفایل دیگری متصل است.",
+  link_code_rate_limited: "تعداد تلاش‌های ناموفق به سقف رسیده است؛ ۱۵ دقیقه دیگر تلاش کنید.",
+  short_code_bale_only: "کد کوتاه فقط برای ربات بله پشتیبانی می‌شود.",
 };
 
 export function errorMessage(error: unknown): string {

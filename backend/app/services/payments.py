@@ -3,6 +3,7 @@
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, Request, UploadFile
@@ -12,11 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.storage import uploads_root
 from app.models import AuditLog, PaymentSubmission
-from app.repositories import auth as auth_repo
 from app.repositories import events as events_repo
 from app.repositories import payments as payments_repo
 from app.repositories import registrations as registrations_repo
+from app.services.actor import GuestActorContext
 from app.services.auth import Actor
+from app.services.bot_notifications import queue_payment_submitted
 from app.services.finance import EffectResult, FinanceError, run_idempotent
 
 RECEIPT_DIR = uploads_root() / "receipts"
@@ -56,15 +58,12 @@ def _magic_format(data: bytes) -> str | None:
     return None
 
 
-async def _prepare_image(upload: UploadFile | None) -> tuple[bytes | None, bytes | None]:
-    if upload is None:
-        return None, None
-    if upload.content_type not in RECEIPT_MIMES:
+def validate_and_prepare_image(data: bytes, content_type: str) -> tuple[bytes, bytes]:
+    if content_type not in RECEIPT_MIMES:
         raise HTTPException(422, "invalid_receipt_type")
-    data = await upload.read(MAX_RECEIPT_BYTES + 1)
     if len(data) > MAX_RECEIPT_BYTES:
         raise HTTPException(422, "invalid_receipt_size")
-    expected = RECEIPT_MIMES[upload.content_type]
+    expected = RECEIPT_MIMES[content_type]
     if _magic_format(data) != expected:
         raise HTTPException(422, "invalid_receipt_image")
     try:
@@ -80,6 +79,15 @@ async def _prepare_image(upload: UploadFile | None) -> tuple[bytes | None, bytes
     return data, preview.getvalue()
 
 
+async def _prepare_image(upload: UploadFile | None) -> tuple[bytes | None, bytes | None]:
+    if upload is None:
+        return None, None
+    if upload.content_type not in RECEIPT_MIMES:
+        raise HTTPException(422, "invalid_receipt_type")
+    data = await upload.read(MAX_RECEIPT_BYTES + 1)
+    return validate_and_prepare_image(data, upload.content_type)
+
+
 def _serialize(row: PaymentSubmission) -> dict:
     return {
         "id": row.id,
@@ -87,6 +95,7 @@ def _serialize(row: PaymentSubmission) -> dict:
         "tracking_code": row.tracking_code,
         "event_id": row.event_id,
         "status": row.status,
+        "source": row.source,
         "reject_reason": row.reject_reason,
         "has_image": row.display_receipt_path is not None,
         "created_at": row.created_at.isoformat(),
@@ -119,31 +128,28 @@ def admin_detail(session: Session, row: PaymentSubmission) -> dict:
     }
 
 
-async def submit(
-    request: Request,
+def _submit_prepared(
     session: Session,
-    actor: Actor,
+    actor: GuestActorContext,
     *,
     event_id: int | None,
     amount: int,
     tracking_code: str | None,
-    receipt: UploadFile | None,
+    original: bytes | None,
+    display: bytes | None,
     key: str,
+    source: Literal["web", "telegram", "bale"] = "web",
 ) -> dict:
-    form = await request.form()
-    if "event_id" in form or "guest_id" in form:
-        raise HTTPException(422, "invalid_payment_fields")
     code = tracking_code.strip() if tracking_code else None
     code = code or None
     if amount <= 0 or (code is not None and len(code) > 200):
         raise HTTPException(422, "invalid_amount_or_tracking_code")
-    original, display = await _prepare_image(receipt)
     if code is None and original is None:
         raise HTTPException(422, "payment_evidence_required")
     token = uuid4().hex
     original_name = f"{token}.original" if original is not None else None
     display_name = f"{token}.jpg" if display is not None else None
-    unique_key = hashlib.sha256(f"{actor.id}:{key}".encode()).hexdigest()
+    unique_key = hashlib.sha256(f"{actor.actor_id}:{key}".encode()).hexdigest()
     payload = {
         "event_id": event_id,
         "amount": amount,
@@ -153,9 +159,7 @@ async def submit(
     written: list[Path] = []
 
     def effect(db: Session) -> EffectResult:
-        account = auth_repo.guest_account_by_id(db, actor.id)
-        if account is None:
-            raise FinanceError("forbidden", 403)
+        event = None
         if event_id is not None:
             event = events_repo.event_for_update(db, event_id)
             if event is None:
@@ -163,7 +167,7 @@ async def submit(
             if event.is_cancelled:
                 raise FinanceError("event_cancelled")
             registration = registrations_repo.registration_by_event_guest(
-                db, event_id, account.guest_id, lock=True
+                db, event_id, actor.owner_guest_id, lock=True
             )
             if registration is None or registration.status != "active":
                 raise FinanceError("active_registration_required", 403)
@@ -174,21 +178,22 @@ async def submit(
                 written.append(path)
                 path.write_bytes(content)
         row = PaymentSubmission(
-            guest_id=account.guest_id,
+            guest_id=actor.owner_guest_id,
             event_id=event_id,
             amount=amount,
             tracking_code=code,
             original_receipt_path=original_name,
             display_receipt_path=display_name,
             idempotency_key=unique_key,
+            source=source,
         )
         payments_repo.add(db, row)
         payments_repo.flush(db)
         payments_repo.add(
             db,
             AuditLog(
-                actor_type="guest",
-                actor_id=actor.id,
+                actor_type=actor.actor_type,
+                actor_id=actor.actor_id,
                 action="payment.submit",
                 entity_type="payment_submission",
                 entity_id=row.id,
@@ -198,16 +203,21 @@ async def submit(
                     "event_id": event_id,
                     "has_image": display is not None,
                 },
+                metadata_json=actor.audit_metadata(),
             ),
         )
+        if event is not None:
+            guest = payments_repo.payment_guest(db, actor.owner_guest_id)
+            if guest is not None:
+                queue_payment_submitted(db, payment=row, event=event, guest=guest)
         return EffectResult(201, _serialize(row), "payment_submission", row.id)
 
     session.rollback()
     try:
         result = run_idempotent(
             session,
-            actor_type="guest",
-            actor_id=actor.id,
+            actor_type=actor.actor_type,
+            actor_id=actor.actor_id,
             operation="payment.submit",
             key=key,
             payload=payload,
@@ -220,9 +230,69 @@ async def submit(
     return result.body
 
 
-def list_mine(session: Session, actor: Actor) -> list[dict]:
-    account = auth_repo.guest_account_by_id(session, actor.id)
-    return [_serialize(row) for row in payments_repo.guest_payments(session, account.guest_id)]
+def submit_from_bytes(
+    session: Session,
+    actor: GuestActorContext,
+    *,
+    event_id: int | None,
+    amount: int,
+    tracking_code: str | None,
+    image_bytes: bytes | None,
+    content_type: str | None,
+    key: str,
+    source: Literal["web", "telegram", "bale"] = "web",
+) -> dict:
+    original: bytes | None = None
+    display: bytes | None = None
+    if image_bytes is not None:
+        if not content_type:
+            raise HTTPException(422, "invalid_receipt_type")
+        original, display = validate_and_prepare_image(image_bytes, content_type)
+    return _submit_prepared(
+        session,
+        actor,
+        event_id=event_id,
+        amount=amount,
+        tracking_code=tracking_code,
+        original=original,
+        display=display,
+        key=key,
+        source=source,
+    )
+
+
+async def submit(
+    request: Request,
+    session: Session,
+    actor: GuestActorContext,
+    *,
+    event_id: int | None,
+    amount: int,
+    tracking_code: str | None,
+    receipt: UploadFile | None,
+    key: str,
+    source: Literal["web", "telegram", "bale"] = "web",
+) -> dict:
+    form = await request.form()
+    if "event_id" in form or "guest_id" in form:
+        raise HTTPException(422, "invalid_payment_fields")
+    original, display = await _prepare_image(receipt)
+    return _submit_prepared(
+        session,
+        actor,
+        event_id=event_id,
+        amount=amount,
+        tracking_code=tracking_code,
+        original=original,
+        display=display,
+        key=key,
+        source=source,
+    )
+
+
+def list_mine(session: Session, actor: GuestActorContext) -> list[dict]:
+    rows = payments_repo.guest_payments(session, actor.owner_guest_id)
+    return [_serialize(row) for row in rows]
 
 
 def receipt_content(row: PaymentSubmission) -> bytes:

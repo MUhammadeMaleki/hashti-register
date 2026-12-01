@@ -1,5 +1,12 @@
 """Domain models and database invariants."""
 
+from app.models.bot import (
+    BotConversation,
+    BotLink,
+    BotLinkToken,
+    BotOutbox,
+    BotProcessedUpdate,
+)
 from app.models.domain import (
     AuditLog,
     AuthSession,
@@ -24,6 +31,11 @@ from app.models.domain import (
 
 __all__ = [
     "AuditLog",
+    "BotConversation",
+    "BotLink",
+    "BotLinkToken",
+    "BotOutbox",
+    "BotProcessedUpdate",
     "AuthSession",
     "Event",
     "EventCharge",

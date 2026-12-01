@@ -6,7 +6,7 @@ export type RegistrationResult = { index: number; status: "created" | "error";
 export type Attendance = "pending" | "present" | "absent_kept" | "absent_forfeited";
 export type EventRegistration = {
   id: number; guest_id: number; first_name: string; last_name: string; phone: string;
-  status: "active" | "cancelled"; attendance: Attendance;
+  status: "active" | "cancelled"; attendance: Attendance; source?: string;
   active_charge_total: number; active_settlements: number;
   active_discounts: number;
   debt: number; wallet_balance: number;

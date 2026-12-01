@@ -10,6 +10,7 @@ from app.models import AuditLog, Setting, User
 from app.repositories import users as users_repo
 from app.schemas.management import CreateSecretary, SettingsPatch, UpdateSecretary
 from app.services.auth import Actor, audit, revoke_actor_sessions
+from app.services.bot_links import revoke_user_bot_access
 
 
 def user_view(user: User) -> dict:
@@ -82,6 +83,14 @@ def update_secretary(
                 user.password_hash = digest
             if changes.get("is_active") is False or digest is not None:
                 revoke_actor_sessions(session, actor_type="user", actor_id=user.id)
+            if changes.get("is_active") is False:
+                revoke_user_bot_access(
+                    session,
+                    user_id=user.id,
+                    reason="user_deactivated",
+                    actor_type="user",
+                    actor_id=actor.id,
+                )
             audit(session, "user.updated", "user", user.id, actor_type="user", actor_id=actor.id)
             users_repo.flush(session)
             result = user_view(user)

@@ -3,6 +3,7 @@
 limit_req_zone $binary_remote_addr zone=hashti_auth:10m rate=5r/m;
 limit_req_zone $binary_remote_addr zone=hashti_public:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=hashti_upload:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=hashti_bot_webhook:10m rate=60r/m;
 
 server {
     listen 80;
@@ -37,6 +38,14 @@ server {
     }
     location ~ ^/api/me/(events/[0-9]+/)?payments$ {
         limit_req zone=hashti_upload burst=5 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        include proxy_params;
+    }
+    location ^~ /api/bot/webhooks/bale/ {
+        access_log off;
+        limit_req zone=hashti_bot_webhook burst=30 nodelay;
+        client_max_body_size 1m;
+        proxy_read_timeout 30s;
         proxy_pass http://127.0.0.1:8000;
         include proxy_params;
     }

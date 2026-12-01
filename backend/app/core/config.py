@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     argon2_parallelism: int = Field(default=4, ge=1, le=16)
     login_max_failures: int = Field(default=5, ge=1)
     login_lock_minutes: int = Field(default=15, ge=1)
+    telegram_bot_enabled: bool = False
+    telegram_bot_token: SecretStr | None = None
+    telegram_bot_username: str | None = None
+    telegram_proxy_url: SecretStr | None = None
+    telegram_poll_timeout_seconds: int = Field(default=30, ge=1, le=50)
+    bale_bot_enabled: bool = False
+    bale_bot_token: SecretStr | None = None
+    bale_bot_username: str | None = None
+    bale_webhook_secret: SecretStr | None = None
+    bale_webhook_base_url: str | None = None
 
     @field_validator("database_url", "test_database_url")
     @classmethod
@@ -51,11 +61,46 @@ class Settings(BaseSettings):
                 raise ValueError("HASHTI_AUTH_SECRET must be 64 random hex characters")
         return value
 
-    @field_validator("public_origin")
+    @field_validator("telegram_bot_token", "bale_bot_token", "bale_webhook_secret")
     @classmethod
-    def require_origin(cls, value: str) -> str:
+    def empty_bot_secret_to_none(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value():
+            return None
+        return value
+
+    @field_validator("bale_webhook_secret")
+    @classmethod
+    def require_webhook_secret_length(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("HASHTI_BALE_WEBHOOK_SECRET must contain at least 32 characters")
+        return value
+
+    @field_validator("telegram_bot_username", "bale_bot_username")
+    @classmethod
+    def normalize_bot_username(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip().lstrip("@") or None
+
+    @field_validator("telegram_proxy_url")
+    @classmethod
+    def require_http_proxy(cls, value: SecretStr | None) -> SecretStr | None:
         from urllib.parse import urlparse
 
+        if value is None or not value.get_secret_value():
+            return None
+        parsed = urlparse(value.get_secret_value())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("HASHTI_TELEGRAM_PROXY_URL must be an HTTP(S) proxy URL")
+        return value
+
+    @field_validator("public_origin", "bale_webhook_base_url")
+    @classmethod
+    def require_origin(cls, value: str | None) -> str | None:
+        from urllib.parse import urlparse
+
+        if value is None:
+            return None
         parsed = urlparse(value)
         if (
             parsed.scheme not in {"http", "https"}
@@ -64,11 +109,35 @@ class Settings(BaseSettings):
             or parsed.query
             or parsed.fragment
         ):
-            raise ValueError("HASHTI_PUBLIC_ORIGIN must be a single HTTP(S) origin")
+            raise ValueError("Webhook and public URLs must be single HTTP(S) origins")
         return value.rstrip("/")
 
     @model_validator(mode="after")
     def require_production_https(self) -> Self:
         if self.environment != "development" and not self.public_origin.startswith("https://"):
             raise ValueError("HTTPS origin is required outside development")
+        if (
+            self.environment != "development"
+            and self.bale_webhook_base_url is not None
+            and not self.bale_webhook_base_url.startswith("https://")
+        ):
+            raise ValueError("HTTPS Bale webhook origin is required outside development")
+        return self
+
+    @model_validator(mode="after")
+    def require_enabled_bot_credentials(self) -> Self:
+        if self.telegram_bot_enabled:
+            if self.telegram_bot_token is None:
+                raise ValueError("HASHTI_TELEGRAM_BOT_TOKEN is required when Telegram is enabled")
+            if self.telegram_bot_username is None:
+                raise ValueError(
+                    "HASHTI_TELEGRAM_BOT_USERNAME is required when Telegram is enabled"
+                )
+        if self.bale_bot_enabled:
+            if self.bale_bot_token is None:
+                raise ValueError("HASHTI_BALE_BOT_TOKEN is required when Bale is enabled")
+            if self.bale_bot_username is None:
+                raise ValueError("HASHTI_BALE_BOT_USERNAME is required when Bale is enabled")
+            if self.bale_webhook_secret is None:
+                raise ValueError("HASHTI_BALE_WEBHOOK_SECRET is required when Bale is enabled")
         return self

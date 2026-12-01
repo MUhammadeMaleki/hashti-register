@@ -1,6 +1,15 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -9,6 +18,7 @@ from app.api.dependencies import (
     require_browser_origin,
     require_csrf,
 )
+from app.bot.dispatcher import schedule_outbox_dispatch
 from app.schemas.payments import RejectBody
 from app.services.auth import Actor
 from app.services.finance import FinanceError
@@ -66,17 +76,21 @@ def _review_result(session: Session, call) -> dict:
 )
 def approve_payment(
     payment_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
     key: str = Header(alias="Idempotency-Key"),
     actor: Actor = Depends(require_active_admin),
     session: Session = Depends(get_db),
 ) -> dict:
     admin_payment(session, payment_id, actor)
-    return _review_result(
+    result = _review_result(
         session,
         lambda: review_payment(
             session, payment_id=payment_id, approve=True, reason=None, actor=actor, key=key
         ),
     )
+    schedule_outbox_dispatch(background_tasks, request)
+    return result
 
 
 @router.post(
@@ -85,13 +99,15 @@ def approve_payment(
 )
 def reject_payment(
     payment_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
     body: RejectBody | None = None,
     key: str = Header(alias="Idempotency-Key"),
     actor: Actor = Depends(require_active_admin),
     session: Session = Depends(get_db),
 ) -> dict:
     admin_payment(session, payment_id, actor)
-    return _review_result(
+    result = _review_result(
         session,
         lambda: review_payment(
             session,
@@ -102,3 +118,5 @@ def reject_payment(
             key=key,
         ),
     )
+    schedule_outbox_dispatch(background_tasks, request)
+    return result

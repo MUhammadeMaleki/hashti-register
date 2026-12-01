@@ -33,6 +33,17 @@ def registration_exists(session: Session, event_id: int, guest_id: int) -> bool:
     return registration_by_event_guest(session, event_id, guest_id) is not None
 
 
+def active_event_count(session: Session, event_id: int) -> int:
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(Registration)
+            .where(Registration.event_id == event_id, Registration.status == "active")
+        )
+        or 0
+    )
+
+
 def add(session: Session, registration: Registration) -> None:
     session.add(registration)
 
