@@ -357,6 +357,7 @@ def _handle_message(
                 chat_id=chat_id,
                 user_id=user_id,
                 prefix=prefix,
+                with_welcome_photo=True,
             )
             return True
         send_home_menu(
@@ -365,6 +366,7 @@ def _handle_message(
             platform=platform,
             chat_id=chat_id,
             user_id=user_id,
+            with_welcome_photo=True,
         )
         return True
 

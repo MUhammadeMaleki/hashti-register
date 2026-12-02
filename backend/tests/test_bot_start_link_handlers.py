@@ -21,6 +21,7 @@ class SpyPlatformClient:
     def __init__(self, platform: Platform):
         self.platform = platform
         self.messages: list[dict] = []
+        self.photos: list[dict] = []
         self.callbacks: list[dict] = []
 
     def send_message(
@@ -50,8 +51,17 @@ class SpyPlatformClient:
         caption: str | None = None,
         reply_markup: dict | None = None,
     ) -> int:
-        _ = (chat_id, photo, filename, caption, reply_markup)
-        return 1
+        entry = {
+            "chat_id": chat_id,
+            "photo": photo,
+            "filename": filename,
+            "caption": caption,
+            "text": caption or "",
+            "reply_markup": reply_markup,
+        }
+        self.photos.append(entry)
+        self.messages.append(entry)
+        return len(self.messages)
 
     def edit_message_text(
         self, chat_id: int, message_id: int, text: str, *, reply_markup: dict | None = None
@@ -153,6 +163,47 @@ def test_bale_link_menu_matches_friendly_tone_with_code_flow():
     assert "ورود کد اتصال یک‌بارمصرف" in message["text"]
     assert "شمارهٔ شبکه‌های اجتماعی‌ات" in message["text"]
     assert {"lk:contact", "lk:code"} <= inline_callbacks(message)
+
+
+def test_welcome_photo_sent_on_start_and_falls_back_to_text(monkeypatch):
+    from app.bot.handlers import common as bot_common
+
+    monkeypatch.setattr(bot_common, "live_role_flags", lambda *a, **kw: (False, False, None, None))
+
+    for platform in ("telegram", "bale"):
+        client = SpyPlatformClient(platform)
+        bot_common.send_home_menu(
+            None,  # type: ignore[arg-type]
+            client,
+            platform=platform,
+            chat_id=17199,
+            user_id=17199,
+            with_welcome_photo=True,
+        )
+        assert len(client.photos) == 1
+        assert client.photos[0]["filename"] == "welcome.jpg"
+        assert len(client.photos[0]["photo"]) > 10_000
+        assert "به ربات هشتی خوش اومدی" in client.photos[0]["caption"]
+        assert "lk:menu" in inline_callbacks(client.photos[0])
+
+    # Fallback to text if send_photo fails.
+    failing = SpyPlatformClient("bale")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("upload failed")
+
+    monkeypatch.setattr(failing, "send_photo", boom)
+    bot_common.send_home_menu(
+        None,  # type: ignore[arg-type]
+        failing,
+        platform="bale",
+        chat_id=17200,
+        user_id=17200,
+        with_welcome_photo=True,
+    )
+    assert len(failing.photos) == 0
+    assert len(failing.messages) == 1
+    assert "به ربات هشتی خوش اومدی" in failing.messages[0]["text"]
 
 
 def test_telegram_web_link_help_points_to_site_profile(management_environment):  # noqa: F811

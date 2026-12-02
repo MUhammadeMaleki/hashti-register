@@ -294,10 +294,11 @@ def test_events_list_filtering_empty_state_and_public_detail_with_poster(
     # 4b) Help and restart work without an extra menu message.
     assert bot.cb("hl:show") == UpdateResult.PROCESSED
     assert "راهنمای استفاده از ربات هشتی" in client.messages[-1]["text"]
-    message_count = len(client.messages)
+    photo_count = len(client.photos)
     assert bot.msg("🔄 شروع مجدد") == UpdateResult.PROCESSED
-    assert len(client.messages) == message_count + 1
-    assert "به ربات هشتی خوش اومدی" in client.messages[-1]["text"]
+    assert len(client.photos) == photo_count + 1
+    assert client.photos[-1]["filename"] == "welcome.jpg"
+    assert "به ربات هشتی خوش اومدی" in client.photos[-1]["caption"]
     assert bot.msg("📅 هشتی‌های آینده") == UpdateResult.PROCESSED
     assert f"ev:show:{open_id}" in inline_callbacks(client.messages[-1])
     assert bot.msg("📅 رویدادهای باز") == UpdateResult.PROCESSED

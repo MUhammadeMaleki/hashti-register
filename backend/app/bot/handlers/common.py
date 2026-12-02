@@ -1,5 +1,9 @@
 """Shared helpers for bot conversation handlers."""
 
+import logging
+from functools import lru_cache
+from pathlib import Path
+
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.bot import Platform
@@ -10,6 +14,20 @@ from app.repositories import auth as auth_repo
 from app.repositories import guests as guests_repo
 from app.repositories import users as users_repo
 from app.services.bot_links import get_platform_user_links
+
+logger = logging.getLogger(__name__)
+WELCOME_PHOTO_PATH = Path(__file__).resolve().parent.parent / "assets" / "welcome.jpg"
+MAX_WELCOME_CAPTION_LENGTH = 1024
+
+
+@lru_cache(maxsize=1)
+def _load_welcome_photo() -> bytes | None:
+    try:
+        if WELCOME_PHOTO_PATH.is_file():
+            return WELCOME_PHOTO_PATH.read_bytes()
+    except OSError:
+        logger.warning("Could not read welcome photo asset at %s", WELCOME_PHOTO_PATH)
+    return None
 
 
 def live_role_flags(
@@ -50,16 +68,36 @@ def send_home_menu(
     user_id: int,
     prefix: str | None = None,
     include_welcome: bool = True,
+    with_welcome_photo: bool = False,
 ) -> None:
     is_guest, is_staff, _, _ = live_role_flags(
         session_factory, platform=platform, platform_user_id=user_id
     )
     welcome = format_welcome_message(is_guest_linked=is_guest, is_staff_linked=is_staff)
     text = f"{prefix}\n\n{welcome}" if prefix and include_welcome else prefix or welcome
+    markup = main_menu_keyboard(is_guest_linked=is_guest, is_staff_linked=is_staff)
+    if with_welcome_photo and include_welcome and len(text) <= MAX_WELCOME_CAPTION_LENGTH:
+        photo_bytes = _load_welcome_photo()
+        if photo_bytes is not None:
+            try:
+                client.send_photo(
+                    chat_id,
+                    photo_bytes,
+                    filename=WELCOME_PHOTO_PATH.name,
+                    caption=text,
+                    reply_markup=markup,
+                )
+                return
+            except Exception:
+                logger.warning(
+                    "Failed to send welcome photo on %s; falling back to text",
+                    platform,
+                    exc_info=True,
+                )
     client.send_message(
         chat_id,
         text,
-        reply_markup=main_menu_keyboard(is_guest_linked=is_guest, is_staff_linked=is_staff),
+        reply_markup=markup,
     )
 
 
