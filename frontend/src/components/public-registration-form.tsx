@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Field } from "@/components/ui";
 import { EventGuestPayment } from "@/components/event-guest-payment";
 import { errorMessage } from "@/lib/api";
@@ -23,6 +23,13 @@ export function PublicRegistrationForm({ eventId, registrationOpen, cardNumber, 
   const [results, setResults] = useState<(RegistrationResult | undefined)[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("payment") === "1" &&
+        !paymentDialog.current?.open) {
+      paymentDialog.current?.showModal();
+    }
+  }, [eventId]);
 
   function update(index: number, field: keyof RegistrationMember, value: string) {
     setMembers((previous) => previous.map((member, position) => position === index

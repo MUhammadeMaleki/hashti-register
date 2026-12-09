@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { safeEventReturnPath } from "@/lib/event-return-path";
 import { PublicHeader } from "@/components/public-header";
 import { auth, errorMessage } from "@/lib/api";
 import { normalizeMobile } from "@/lib/format";
@@ -47,7 +48,7 @@ export function AuthForms() {
         }
         const result = await auth.guestLogin(phone, password);
         const requested = new URLSearchParams(window.location.search).get("next");
-        const destination = requested && /^\/events\/\d+$/.test(requested) ? requested : "/account";
+        const destination = safeEventReturnPath(requested);
         router.replace(result.must_change_password ?
           `/change-password?next=${encodeURIComponent(destination)}` : destination);
       }

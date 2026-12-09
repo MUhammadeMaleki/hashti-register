@@ -1,4 +1,4 @@
-"""Public and administrative event registration without financial side effects."""
+"""Atomic registration and entry charges, without automatic wallet withdrawals."""
 
 from typing import Literal
 from uuid import uuid4
@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Event, Guest, Registration, Wallet
+from app.models import AuditLog, Event, EventCharge, Guest, Registration, Wallet
 from app.repositories import events as events_repo
 from app.repositories import guests as guests_repo
 from app.repositories import registrations as registrations_repo
@@ -80,6 +80,14 @@ def _create_registration(
     )
     registrations_repo.add(session, registration)
     registrations_repo.flush(session)
+    entry = None
+    if event.entry_fee > 0:
+        entry = EventCharge(
+            registration_id=registration.id, type="entry", description="ورودی هشتی",
+            amount=event.entry_fee, created_by=actor.id if actor else None,
+        )
+        session.add(entry)
+        session.flush()
     registrations_repo.add(
         session,
         AuditLog(
@@ -92,6 +100,8 @@ def _create_registration(
                 "event_id": event.id,
                 "guest_id": guest.id,
                 "source": registration.source,
+                "entry_charge_id": entry.id if entry else None,
+                "entry_fee": event.entry_fee,
             },
         ),
     )

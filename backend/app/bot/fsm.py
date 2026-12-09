@@ -103,6 +103,8 @@ class ConversationHandle:
     ) -> str | None:
         self._conversation.state = str(state)
         if payload is not None:
+            if str(state).startswith("LINK_") and self.payload.get("payment_return"):
+                payload = {**payload, "payment_return": self.payload["payment_return"]}
             self._conversation.payload_json = dict(payload)
         if generate_nonce:
             self._conversation.flow_nonce = generate_flow_nonce()
@@ -118,11 +120,14 @@ class ConversationHandle:
         self.touch()
         return merged
 
-    def reset_to_idle(self) -> None:
+    def reset_to_idle(self, *, preserve_payment_return: bool = False) -> None:
         """Reset only flow state/nonce/payload; NEVER touch link_code rate-limit columns."""
+        payment_return = self.payload.get("payment_return") if preserve_payment_return else None
         bot_repo.reset_conversation_flow(
             self._conversation, expires_at=self._now + CONVERSATION_TTL
         )
+        if payment_return:
+            self.update_payload(payment_return=payment_return)
 
 
 @contextmanager
@@ -143,7 +148,10 @@ def locked_conversation(
             default_expires_at=now + CONVERSATION_TTL,
         )
         was_expired = False
-        if conversation.expires_at <= now and conversation.state != BotState.IDLE:
+        if conversation.expires_at <= now and (
+            conversation.state != BotState.IDLE
+            or (conversation.payload_json or {}).get("payment_return")
+        ):
             bot_repo.reset_conversation_flow(conversation, expires_at=now + CONVERSATION_TTL)
             was_expired = True
         handle = ConversationHandle(conversation, now=now, was_expired=was_expired)

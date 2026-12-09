@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Registration
+from app.models import AuditLog, EventCharge, Registration
 from app.repositories import events as events_repo
 from app.repositories import finance as finance_repo
 from app.repositories import registrations as registrations_repo
@@ -174,6 +174,12 @@ def reactivate_registration(
             raise FinanceError("finance_invariant_broken")
         registration.status = "active"
         registration.attendance = "pending"
+        entry = None
+        if event.entry_fee > 0:
+            entry = EventCharge(registration_id=registration.id, type="entry",
+                                description="ورودی هشتی", amount=event.entry_fee,
+                                created_by=actor.id)
+            finance_repo.add(current, entry)
         finance_repo.flush(current)
         finance_repo.add(
             current,
@@ -192,13 +198,13 @@ def reactivate_registration(
                 after_json={
                     "status": "active",
                     "attendance": "pending",
-                    "active_charge_total": 0,
+                    "active_charge_total": event.entry_fee,
                     "active_settlements": 0,
                 },
                 metadata_json={
                     "idempotency_key": key,
                     "event_id": event.id,
-                    "created_charge_ids": [],
+                    "created_charge_ids": [entry.id] if entry else [],
                     "cancelled_charge_ids": [],
                     "settlement_ids": [],
                     "refunds": [],
@@ -213,7 +219,7 @@ def reactivate_registration(
                 "status": "active",
                 "attendance": "pending",
                 "changed": True,
-                "debt": 0,
+                "debt": event.entry_fee,
                 "wallet_balance": wallet.balance,
             },
             "registration",

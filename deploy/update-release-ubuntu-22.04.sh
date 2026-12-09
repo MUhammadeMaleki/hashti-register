@@ -22,6 +22,7 @@ UV_PYTHON_INSTALL_DIR=/opt/hashti/python /opt/hashti/uv/bin/uv venv --python 3.1
   cd "$release/frontend"
   /usr/local/bin/npm ci --no-audit --no-fund
   /usr/local/bin/npm test
+  /usr/local/bin/npx next typegen
   /usr/local/bin/npm run typecheck
   /usr/local/bin/npm run build
 )
@@ -40,6 +41,9 @@ chown -R hashti:hashti "$release/frontend/.next/cache"
 chmod -R go-rwx "$release/frontend/.next/cache"
 ln -sfn "$release" /srv/hashti/current
 systemctl restart hashti-api.service hashti-web.service
+if systemctl is-enabled --quiet hashti-event-messages.service 2>/dev/null; then
+  systemctl restart hashti-event-messages.service
+fi
 if systemctl is-enabled --quiet hashti-telegram-poller.service 2>/dev/null; then
   systemctl restart hashti-telegram-poller.service
 fi
@@ -51,6 +55,9 @@ if ! systemctl is-active --quiet hashti-api.service ||
      http://127.0.0.1:3000/ >/dev/null; then
   ln -sfn "$previous" /srv/hashti/current
   systemctl restart hashti-api.service hashti-web.service
+  if systemctl is-enabled --quiet hashti-event-messages.service 2>/dev/null; then
+    systemctl restart hashti-event-messages.service
+  fi
   if systemctl is-enabled --quiet hashti-telegram-poller.service 2>/dev/null; then
     systemctl restart hashti-telegram-poller.service
   fi

@@ -209,7 +209,7 @@ def _handle_callback(
     parts = data.split(":")
 
     # Show registration finance detail + settlement confirm button: st:show:{reg_id}
-    if len(parts) == 3 and parts[1] == "show":
+    if len(parts) == 3 and parts[1] in {"show", "event"}:
         if not parts[2].isdecimal():
             answer_callback_safely(client, update.callback_query_id, ERROR_MESSAGES["stale_button"])
             return True
@@ -220,6 +220,11 @@ def _handle_callback(
                 session, platform=platform, platform_user_id=user_id
             )
             if err_code is None and actor is not None:
+                if parts[1] == "event":
+                    registration_id = session.scalar(select(Registration.id).where(
+                        Registration.event_id == registration_id,
+                        Registration.guest_id == actor.owner_guest_id,
+                    )) or 0
                 balance, detail = _load_guest_registration_detail(
                     session, guest_id=actor.owner_guest_id, registration_id=registration_id
                 )
@@ -229,6 +234,8 @@ def _handle_callback(
         if err_code is not None:
             with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
                 h.reset_to_idle()
+                if err_code == "link_required":
+                    h.update_payload(payment_return=data)
             answer_callback_safely(client, update.callback_query_id)
             send_home_menu(
                 session_factory,
@@ -236,7 +243,13 @@ def _handle_callback(
                 platform=platform,
                 chat_id=chat_id,
                 user_id=user_id,
-                prefix=ERROR_MESSAGES.get(err_code, ERROR_MESSAGES["link_required"]),
+                prefix=(
+                    "🔗 برای این کار اول باید حساب کاربریت تو ربات رو به سایت هشتی متصل کنی.\n\n"
+                    "👇 لطفاً دکمهٔ «اتصال حساب» رو از پایین بزن."
+                    if err_code == "link_required"
+                    else ERROR_MESSAGES.get(err_code, ERROR_MESSAGES["link_required"])
+                ),
+                include_welcome=err_code != "link_required",
             )
             return True
 
@@ -264,6 +277,7 @@ def _handle_callback(
                     BotState.SETTLE_CONFIRM,
                     {
                         "registration_id": registration_id,
+                        "event_id": detail["event_id"],
                         "payable_amount": payable,
                         "event_number": detail["event_number"],
                         "event_title": detail["event_title"],
@@ -281,7 +295,10 @@ def _handle_callback(
         client.send_message(
             chat_id,
             text,
-            reply_markup=settle_confirm_keyboard(registration_id, nonce, payable_amount=payable),
+            reply_markup=settle_confirm_keyboard(
+                registration_id, nonce, payable_amount=payable,
+                event_id=detail["event_id"] if can_settle and int(detail["debt"]) > 0 else None,
+            ),
         )
         return True
 
@@ -369,6 +386,16 @@ def _handle_callback(
             f"• {status_note}\n"
             f"• موجودی جدید کیف پول: {format_toman(int(settled_body['wallet_balance']))}"
         )
+        if int(settled_body["debt"]) > 0:
+            with session_factory() as session:
+                registration = session.get(Registration, registration_id)
+                event_id = registration.event_id
+            client.send_message(chat_id, msg, reply_markup={"inline_keyboard": [
+                [{"text": "🧾 ثبت رسید برای ماندهٔ این هشتی",
+                  "callback_data": f"py:receipt:{event_id}"}],
+                [{"text": "🏠 منوی اصلی", "callback_data": "mn:home"}],
+            ]})
+            return True
         send_home_menu(
             session_factory,
             client,
@@ -376,6 +403,7 @@ def _handle_callback(
             chat_id=chat_id,
             user_id=user_id,
             prefix=msg,
+            include_welcome=False,
         )
         return True
 
@@ -391,7 +419,7 @@ def _handle_message(
     if update.chat_id is None or update.from_user_id is None:
         return False
     text = (update.text or "").strip()
-    if text == "/wallet":
+    if text in {"/wallet", "/pay"}:
         _send_wallet_overview(
             session_factory,
             client,

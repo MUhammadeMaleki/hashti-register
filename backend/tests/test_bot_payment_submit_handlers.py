@@ -407,7 +407,7 @@ def test_payment_submit_tracking_only_cleanup_on_failure_retry_and_inactive_gues
 
     # 1) Tracking-code-only submission on Bale works via /pay.
     assert bot.msg("/pay") == UpdateResult.PROCESSED
-    assert bot.cb(f"py:ev:{event_id}") == UpdateResult.PROCESSED
+    assert bot.cb(f"py:receipt:{event_id}") == UpdateResult.PROCESSED
     assert bot.msg("100000") == UpdateResult.PROCESSED
     assert bot.msg("BALE-CODE-77") == UpdateResult.PROCESSED
     assert bot.cb(_find_cb(client.messages[-1], "py:ok:")) == UpdateResult.PROCESSED

@@ -135,9 +135,9 @@ def test_event_cancel_replay_reactivate_and_explicit_registration_reactivate(
         with factory() as session:
             assert session.get(Registration, registrations[0]).status == "active"
             assert session.get(Registration, registrations[1]).status == "cancelled"
-            assert registration_finance(session, registrations[0]).active_charges == 0
+            assert registration_finance(session, registrations[0]).active_charges == 100
             assert session.scalar(select(func.count()).select_from(EventCharge).where(
-                EventCharge.registration_id == registrations[0])) == 2
+                EventCharge.registration_id == registrations[0])) == 3
         order_path = f"/api/admin/registrations/{registrations[0]}/orders"
         assert boss.post(order_path, headers={**write_headers(boss),
                          "Idempotency-Key": "pending-order"},

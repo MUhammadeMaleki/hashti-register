@@ -108,7 +108,8 @@ def format_payment_submitted(payload: dict) -> tuple[str, dict]:
     ev_label = (
         format_event_label(int(event_number)) if event_number is not None else "هشتی"
     )
-    header = f"{ev_label} — {persian_digits(str(payload.get('event_title', '')))}"
+    header = (f"{ev_label} — {persian_digits(str(payload.get('event_title', '')))}"
+              if event_number is not None else "شارژ مستقل کیف پول")
     lines = [
         "💳 رسید پرداخت جدید",
         "",
@@ -147,6 +148,12 @@ def format_payment_reviewed(payload: dict) -> str:
         if event_line:
             lines.append(event_line)
         lines.append(f"💰 مبلغ: {amount}")
+        if "settled_amount" in payload and event_line:
+            lines.append(f"✅ تسویهٔ همین هشتی: {format_toman(int(payload['settled_amount']))}")
+            if payload.get("remaining_debt") is not None:
+                lines.append(f"🧾 ماندهٔ بدهی: {format_toman(int(payload['remaining_debt']))}")
+            if not payload["settled_amount"]:
+                lines.append("بدهی قابل‌تسویه‌ای نبود؛ مبلغ در کیف پولت باقی موند.")
         if payload.get("wallet_balance") is not None:
             lines.append(
                 f"👛 موجودی جدید کیف پول: {format_toman(int(payload['wallet_balance']))}"

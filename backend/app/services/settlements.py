@@ -99,7 +99,7 @@ def settlement_operations(session: Session, registration_id: int) -> list[dict]:
     return result
 
 
-def settle_registration(
+def settle_registration_in_transaction(
     session: Session,
     *,
     registration_id: int,
@@ -123,74 +123,91 @@ def settle_registration(
     if discount_amount and (_actor_type(actor) != "user" or not discount_reason):
         raise FinanceError("invalid_discount", 422)
 
-    def effect(current: Session) -> EffectResult:
-        event, registration, wallet = lock_registration_wallet(current, registration_id)
-        authorize_registration(current, registration_id, actor)
-        if event.is_cancelled or registration.status != "active":
-            raise FinanceError("settlement_not_allowed")
-        state = registration_finance(current, registration_id)
-        if amount + discount_amount > state.debt:
-            raise FinanceError("settlement_exceeds_debt")
-        if amount > wallet.balance:
-            raise FinanceError("insufficient_balance")
-        discount = None
-        if discount_amount:
-            discount = EventDiscount(
-                registration_id=registration_id,
-                amount=discount_amount,
-                reason=discount_reason,
-                actor_id=_actor_id(actor),
-                idempotency_key=_ledger_key("discount", actor, key),
-            )
-            finance_repo.add(current, discount)
-            finance_repo.flush(current)
-        transaction = None
-        if amount:
-            transaction = append_transaction(
-                current,
-                wallet=wallet,
-                type="settlement",
-                amount=-amount,
-                registration_id=registration_id,
-                actor_type=_actor_type(actor),
-                actor_id=_actor_id(actor),
-                key=_ledger_key("settlement", actor, key),
-            )
-        after = registration_finance(current, registration_id)
-        finance_repo.add(
-            current,
-            AuditLog(
-                actor_type=_actor_type(actor),
-                actor_id=_actor_id(actor),
-                action="registration.settled",
-                entity_type="registration",
-                entity_id=registration_id,
-                before_json={"debt": state.debt, "wallet_balance": wallet.balance + amount},
-                after_json={"debt": after.debt, "wallet_balance": wallet.balance},
-                metadata_json={
-                    **(actor.audit_metadata() if isinstance(actor, GuestActorContext) else {}),
-                    "idempotency_key": key,
-                    "transaction_id": transaction.id if transaction else None,
-                    "discount_id": discount.id if discount else None,
-                    "amount": amount,
-                    "discount_amount": discount_amount,
-                    "discount_reason": discount_reason if discount else None,
-                },
-            ),
+    event, registration, wallet = lock_registration_wallet(session, registration_id)
+    authorize_registration(session, registration_id, actor)
+    if event.is_cancelled or registration.status != "active":
+        raise FinanceError("settlement_not_allowed")
+    state = registration_finance(session, registration_id)
+    if amount + discount_amount > state.debt:
+        raise FinanceError("settlement_exceeds_debt")
+    if amount > wallet.balance:
+        raise FinanceError("insufficient_balance")
+    discount = None
+    if discount_amount:
+        discount = EventDiscount(
+            registration_id=registration_id,
+            amount=discount_amount,
+            reason=discount_reason,
+            actor_id=_actor_id(actor),
+            idempotency_key=_ledger_key("discount", actor, key),
         )
-        return EffectResult(
-            200,
-            {
+        finance_repo.add(session, discount)
+        finance_repo.flush(session)
+    transaction = None
+    if amount:
+        transaction = append_transaction(
+            session,
+            wallet=wallet,
+            type="settlement",
+            amount=-amount,
+            registration_id=registration_id,
+            actor_type=_actor_type(actor),
+            actor_id=_actor_id(actor),
+            key=_ledger_key("settlement", actor, key),
+        )
+    after = registration_finance(session, registration_id)
+    finance_repo.add(
+        session,
+        AuditLog(
+            actor_type=_actor_type(actor),
+            actor_id=_actor_id(actor),
+            action="registration.settled",
+            entity_type="registration",
+            entity_id=registration_id,
+            before_json={"debt": state.debt, "wallet_balance": wallet.balance + amount},
+            after_json={"debt": after.debt, "wallet_balance": wallet.balance},
+            metadata_json={
+                **(actor.audit_metadata() if isinstance(actor, GuestActorContext) else {}),
+                "idempotency_key": key,
                 "transaction_id": transaction.id if transaction else None,
                 "discount_id": discount.id if discount else None,
-                "registration_id": registration_id,
                 "amount": amount,
                 "discount_amount": discount_amount,
-                "debt": after.debt,
-                "wallet_balance": wallet.balance,
+                "discount_reason": discount_reason if discount else None,
             },
-            "wallet_transaction" if transaction else "event_discount",
-            transaction.id if transaction else discount.id,
+        ),
+    )
+    return EffectResult(
+        200,
+        {
+            "transaction_id": transaction.id if transaction else None,
+            "discount_id": discount.id if discount else None,
+            "registration_id": registration_id,
+            "amount": amount,
+            "discount_amount": discount_amount,
+            "debt": after.debt,
+            "wallet_balance": wallet.balance,
+        },
+        "wallet_transaction" if transaction else "event_discount",
+        transaction.id if transaction else discount.id,
+    )
+
+
+def settle_registration(
+    session: Session,
+    *,
+    registration_id: int,
+    amount: int,
+    actor: SettlementActor,
+    key: str,
+    discount_amount: int = 0,
+    discount_reason: str = "",
+) -> EffectResult:
+    discount_reason = discount_reason.strip()
+    def effect(current: Session) -> EffectResult:
+        return settle_registration_in_transaction(
+            current, registration_id=registration_id, amount=amount, actor=actor, key=key,
+            discount_amount=discount_amount, discount_reason=discount_reason,
         )
 
     payload = {"registration_id": registration_id, "amount": amount}

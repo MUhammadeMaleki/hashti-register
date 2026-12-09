@@ -119,7 +119,9 @@ export default function AccountPage() {
       setReceiptAmount(""); setTrackingCode(""); setReceiptFile(null);
       const input = document.getElementById("receipt-image") as HTMLInputElement | null;
       if (input) input.value = "";
-      setNotice("رسید برای بررسی ثبت شد؛ موجودی کیف پول پس از تأیید تغییر می‌کند.");
+      setNotice(receiptEvent
+        ? "رسید ثبت شد؛ پس از تأیید، تا سقف مبلغ رسید از بدهی همان هشتی کم می‌شود و اضافهٔ مبلغ در کیف پول می‌ماند."
+        : "رسید ثبت شد؛ پس از تأیید فقط کیف پول شارژ می‌شود و تسویهٔ هشتی‌ها با انتخاب شماست.");
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setSubmittingReceipt(false); }
   }
@@ -272,7 +274,9 @@ export default function AccountPage() {
       </div>
       <section id="receipts" className="guest-account-panel guest-receipt-panel">
             <div className="guest-panel-heading"><div><span>شارژ کیف پول</span><h2>ثبت رسید واریز</h2></div></div>
-            <p className="guest-panel-description">پس از بررسی و تأیید رسید، مبلغ به کیف پول شما اضافه می‌شود.</p>
+            <p className="guest-panel-description">{receiptEvent
+              ? "این رسید پس از تأیید تا سقف مبلغش بدهی هشتی انتخاب‌شده را تسویه می‌کند؛ اضافهٔ آن در کیف پول شما می‌ماند. برای انتقال سهم همراهتان با دبیر هماهنگ کنید."
+              : "شارژ مستقل کیف پول: پس از تأیید، اعتبارتان اضافه می‌شود؛ هیچ هشتی‌ای خودکار تسویه نمی‌شود."}</p>
             <form className="guest-receipt-form" onSubmit={submitReceipt}>
               <Field id="receipt-amount" label="مبلغ پرداخت (تومان)" inputMode="numeric" pattern="[۰-۹0-9]*"
                 value={receiptAmount} onChange={(event) => setReceiptAmount(persianDigits(latinDigits(event.target.value)

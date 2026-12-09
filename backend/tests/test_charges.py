@@ -133,7 +133,7 @@ def test_entry_fee_bulk_positive_zero_positive_and_rollback(management_environme
                                key="fee-settlement")
         down = mutation(client, "PATCH", fee_path, "fee-down", {"amount": 60})
         assert down.status_code == 200, down.text
-        assert down.json()["registrations"] == 2
+        assert down.json()["registrations"] == 3
         assert down.json()["refunds"] == 40
         assert mutation(client, "PATCH", fee_path, "fee-down",
                         {"amount": 60}).json() == down.json()
@@ -171,7 +171,7 @@ def test_entry_fee_bulk_positive_zero_positive_and_rollback(management_environme
             assert all(row.amount > 0 for row in entries)
             assert registration_finance(session, present_id).debt == 80
             assert session.scalar(select(func.count()).select_from(EventCharge).where(
-                EventCharge.registration_id.not_in([present_id, forfeited_id]))) == 0
+                EventCharge.registration_id.not_in([present_id, forfeited_id]))) == 2
         with factory() as session, session.begin():
             _, _, wallet = lock_registration_wallet(session, present_id)
             append_transaction(session, wallet=wallet, type="settlement", amount=-80,

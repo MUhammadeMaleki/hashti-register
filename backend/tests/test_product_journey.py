@@ -68,12 +68,9 @@ def test_full_event_to_cancellation_journey(management_environment):  # noqa: F8
         approved = mutation(admin, f"/api/admin/payments/{receipt.json()['id']}/approve",
                             "approve-receipt")
         assert approved.status_code == 200, approved.text
-        assert approved.json()["wallet_balance"] == 200
-        settled = mutation(admin,
-                           f"/api/admin/finance/registrations/{registration_id}/settlements",
-                           "settle-140", {"amount": 140})
-        assert settled.status_code == 200, settled.text
-        assert (settled.json()["debt"], settled.json()["wallet_balance"]) == (0, 60)
+        assert approved.json()["wallet_balance"] == 60
+        assert approved.json()["settled_amount"] == 140
+        assert approved.json()["remaining_debt"] == 0
         assert visitor.get("/api/me/wallet").status_code == 200
 
         cancelled = mutation(admin, f"/api/admin/events/{event_id}/cancel", "cancel-event")

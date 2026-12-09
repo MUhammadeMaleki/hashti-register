@@ -30,6 +30,7 @@ from app.services.reports import dashboard
 
 
 def test_dashboard_includes_approximate_and_unannounced_upcoming_events(db_session):
+    baseline = dashboard(db_session, [])
     today = datetime.now(ZoneInfo("Asia/Tehran")).date()
     events = [
         Event(event_number=501, title="دقیق", event_date=today + timedelta(days=1),
@@ -48,9 +49,9 @@ def test_dashboard_includes_approximate_and_unannounced_upcoming_events(db_sessi
     rows = [{"event_id": event.id, "guest_id": index, "debt": 0, "status": "active"}
             for index, event in enumerate(events)]
     result = dashboard(db_session, rows)
-    assert result["upcoming_event_count"] == 3
+    assert result["upcoming_event_count"] - baseline["upcoming_event_count"] == 3
     assert result["upcoming_registration_count"] == 3
-    assert result["held_event_count"] == 3
+    assert result["held_event_count"] - baseline["held_event_count"] == 3
 
 
 def test_reports_totals_filters_permissions_and_reconciliation(management_environment):  # noqa: F811

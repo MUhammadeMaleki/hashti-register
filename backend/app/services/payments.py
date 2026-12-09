@@ -206,10 +206,9 @@ def _submit_prepared(
                 metadata_json=actor.audit_metadata(),
             ),
         )
-        if event is not None:
-            guest = payments_repo.payment_guest(db, actor.owner_guest_id)
-            if guest is not None:
-                queue_payment_submitted(db, payment=row, event=event, guest=guest)
+        guest = payments_repo.payment_guest(db, actor.owner_guest_id)
+        if guest is not None:
+            queue_payment_submitted(db, payment=row, event=event, guest=guest)
         return EffectResult(201, _serialize(row), "payment_submission", row.id)
 
     session.rollback()

@@ -167,7 +167,7 @@ def test_payment_submitted_outbox_dedup_photo_dispatch_and_review_clear(
 
     with factory() as session:
         actor = bot_guest_context(session.get(BotLink, guest_link_id))
-        # Independent receipt produces NO payment_submitted outbox.
+        # Independent receipt notifies the super-admin, not event secretaries.
         asyncio.run(
             payments_api.submit(
                 empty_request(),
@@ -181,7 +181,7 @@ def test_payment_submitted_outbox_dedup_photo_dispatch_and_review_clear(
                 source="telegram",
             )
         )
-        assert session.scalar(select(func.count()).select_from(BotOutbox)) == 0
+        assert session.scalar(select(func.count()).select_from(BotOutbox)) == 1
         session.rollback()
 
         # Event receipt with image enqueues 2 staff rows (boss Telegram + sec Bale), idempotent.
@@ -216,7 +216,7 @@ def test_payment_submitted_outbox_dedup_photo_dispatch_and_review_clear(
 
     tg_client, bale_client = SpyBotClient(), SpyBotClient()
     summary = dispatch_pending_outbox(factory, clients={"telegram": tg_client, "bale": bale_client})
-    assert (summary.claimed, summary.sent, summary.skipped, summary.dead) == (2, 2, 0, 0)
+    assert (summary.claimed, summary.sent, summary.skipped, summary.dead) == (3, 3, 0, 0)
     assert len(tg_client.photos) == 1 and len(bale_client.photos) == 1
     assert tg_client.photos[0]["chat_id"] == 21101
     assert "۲۵۰٬۰۰۰ تومان" in tg_client.photos[0]["caption"]
@@ -241,10 +241,10 @@ def test_payment_submitted_outbox_dedup_photo_dispatch_and_review_clear(
     assert (summary2.claimed, summary2.sent, summary2.skipped) == (3, 3, 0)
     assert tg_client.clears == [(21101, tg_client.photos[0]["message_id"])]
     assert bale_client.clears == [(21102, bale_client.photos[0]["message_id"])]
-    assert len(tg_client.messages) == 1
-    assert tg_client.messages[0]["chat_id"] == 21103
-    assert "تأیید شد" in tg_client.messages[0]["text"]
-    assert "۲۵۰٬۰۰۰ تومان" in tg_client.messages[0]["text"]
+    assert len(tg_client.messages) == 2
+    assert tg_client.messages[-1]["chat_id"] == 21103
+    assert "تأیید شد" in tg_client.messages[-1]["text"]
+    assert "۲۵۰٬۰۰۰ تومان" in tg_client.messages[-1]["text"]
 
 
 def test_live_recipient_revalidation_skips_unlinked_deactivated_unassigned_and_reviewed(

@@ -28,6 +28,7 @@ from app.models.domain import (
     Wallet,
     WalletTransaction,
 )
+from app.models.messaging import EventMessageAttempt, EventMessageBatch, EventMessageDelivery
 
 __all__ = [
     "AuditLog",
@@ -38,6 +39,9 @@ __all__ = [
     "BotProcessedUpdate",
     "AuthSession",
     "Event",
+    "EventMessageAttempt",
+    "EventMessageBatch",
+    "EventMessageDelivery",
     "EventCharge",
     "EventDiscount",
     "EventSecretary",

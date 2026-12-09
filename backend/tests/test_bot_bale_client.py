@@ -32,6 +32,22 @@ def test_bale_capabilities_and_default_short_code_mode():
     assert webhook_url == f"https://hashti.example/api/bot/webhooks/bale/{'a' * 32}"
 
 
+def test_bale_client_get_updates_for_local_polling():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"ok": True, "result": [{"update_id": 12}]})
+
+    with BaleBotClient(token=FAKE_BALE_TOKEN, transport=httpx.MockTransport(handler)) as client:
+        assert client.get_updates(offset=12, timeout=1) == [{"update_id": 12}]
+
+    assert requests == [{
+        "offset": 12, "timeout": 1,
+        "allowed_updates": ["message", "callback_query"],
+    }]
+
+
 def test_bale_client_api_methods_and_phase0_update_shapes():
     recorded: list[tuple[str, str, dict | None, bytes]] = []
 

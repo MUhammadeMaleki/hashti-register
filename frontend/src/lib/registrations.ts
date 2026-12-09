@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import type { FilterKind, MessageFilter } from "@/lib/event-messages";
 
 export type RegistrationMember = { first_name: string; last_name: string; phone: string };
 export type RegistrationResult = { index: number; status: "created" | "error";
@@ -12,6 +13,17 @@ export type EventRegistration = {
   debt: number; wallet_balance: number;
   event_payments: { id: number; amount: number;
     status: "pending" | "approved" | "rejected"; created_at: string }[];
+};
+export type EventMessageSummary = {
+  id: number; kind: "bill" | "survey" | "combined" | "custom";
+  channel: "sms" | "telegram" | "bale";
+  status: string; created_at: string; sent_at: string | null;
+  snapshot_value: number | string | null; value_changed: boolean;
+};
+export type FinancialRegistration = EventRegistration & {
+  last_message: EventMessageSummary | null;
+  last_bill_message: EventMessageSummary | null;
+  last_survey_message: EventMessageSummary | null;
 };
 export type Charge = { id: number; type: "entry" | "order"; description: string;
   amount: number; is_cancelled: boolean };
@@ -29,6 +41,12 @@ export const registrationsApi = {
   eventList: (eventId: number, offset = 0) =>
     api<{ items: EventRegistration[]; total: number; limit: number; offset: number }>(
       `/admin/events/${eventId}/registrations?offset=${offset}&limit=50`),
+  financialList: (eventId: number, offset = 0, filter: MessageFilter = "all",
+    messageKind: FilterKind = "bill") =>
+    api<{ items: FinancialRegistration[]; total: number; limit: number; offset: number }>(
+      `/admin/events/${eventId}/financial-registrations?offset=${offset}&limit=50` +
+      (filter !== "all" || messageKind !== "bill"
+        ? `&filter=${filter}&message_kind=${messageKind}` : "")),
   setAttendance: (registrationId: number, attendance: Attendance, key: string) =>
     api<{ registration_id: number; attendance: Attendance; changed: boolean;
       debt: number; wallet_balance: number }>(

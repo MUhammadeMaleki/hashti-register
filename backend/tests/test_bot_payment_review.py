@@ -285,6 +285,8 @@ def test_approve_payment_skips_pending_queues_clear_and_notifies_guest(
                 "event_title": "هشتی بررسی رسید",
                 "reject_reason": None,
                 "wallet_balance": 450,
+                "settled_amount": 0,
+                "remaining_debt": 0,
             }
 
 
@@ -398,6 +400,8 @@ def test_reject_payment_notifies_active_guest_and_skips_inactive_guest_account(
             "event_title": "هشتی رد رسید",
             "reject_reason": "تصویر رسید ناخوانا است",
             "wallet_balance": None,
+            "settled_amount": 0,
+            "remaining_debt": None,
         }
 
 

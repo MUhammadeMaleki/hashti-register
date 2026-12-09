@@ -25,6 +25,7 @@ from app.bot.messages import (
     format_group_registration_result,
     persian_digits,
 )
+from app.models import Event
 from app.schemas.registrations import GroupBody, Member
 from app.services.bot_links import BotLinkError, normalize_contact_phone
 from app.services.registrations import register_public
@@ -384,6 +385,26 @@ def _handle_callback(
 
         assert result_payload is not None
         summary_text = format_group_registration_result(*result_payload)
+        with session_factory() as session:
+            event = session.get(Event, event_id)
+            entry_fee = event.entry_fee if event is not None else 0
+        if entry_fee > 0 and any(
+            row["status"] in {"created", "already_registered"} for row in result_payload[3]
+        ):
+            summary_text += (
+                "\n\n💳 ثبت‌نامت انجام شد؛ می‌تونی الان ورودی خودت رو پرداخت کنی یا بعداً برگردی."
+            )
+            if len(result_payload[2]) > 1:
+                summary_text += (
+                    "\nرسید فقط برای حساب خودت ثبت می‌شه. اگر برای همراهت هم واریز کردی، "
+                    "اضافهٔ مبلغ در کیف پولت می‌مونه؛ به دبیر بگو سهم همراهت رو از کیف پول تو "
+                    "کم و به کیف پول او اضافه کنه و تسویه‌اش رو انجام بده."
+                )
+            client.send_message(chat_id, summary_text, reply_markup={"inline_keyboard": [
+                [{"text": "💳 پرداخت ورودی من", "callback_data": f"st:event:{event_id}"}],
+                [{"text": "بعداً پرداخت می‌کنم", "callback_data": "mn:home"}],
+            ]})
+            return True
         send_home_menu(
             session_factory,
             client,

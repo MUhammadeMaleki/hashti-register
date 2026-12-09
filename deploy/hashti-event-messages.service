@@ -1,0 +1,23 @@
+[Unit]
+Description=Hashti Confirmed Event Message Worker
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hashti
+Group=hashti
+WorkingDirectory=/srv/hashti/current/backend
+EnvironmentFile=/etc/hashti/hashti.env
+ExecStart=/srv/hashti/current/backend/.venv/bin/python -m app.bot.cli work-event-messages
+Restart=always
+RestartSec=5
+TimeoutStopSec=90
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

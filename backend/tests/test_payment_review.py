@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Barrier
 
+import pytest
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -55,7 +56,7 @@ def png():
     return output.getvalue()
 
 
-def test_review_queue_access_approval_rejection_and_no_auto_settlement(
+def test_review_queue_access_approval_rejection_and_event_settlement(
     management_environment, monkeypatch, tmp_path,  # noqa: F811
 ):
     engine, settings = management_environment
@@ -107,7 +108,8 @@ def test_review_queue_access_approval_rejection_and_no_auto_settlement(
         approved = mutate(sec, approval_path, "approve-1")
         assert approved.status_code == 200, approved.text
         assert approved.json()["status"] == "approved"
-        assert approved.json()["wallet_balance"] == 100
+        assert approved.json()["wallet_balance"] == 50
+        assert approved.json()["settled_amount"] == 50
         assert approved.json()["transaction_id"] is not None
         assert mutate(sec, approval_path, "approve-1").json() == approved.json()
         assert mutate(sec, approval_path, "approve-2").status_code == 409
@@ -130,12 +132,12 @@ def test_review_queue_access_approval_rejection_and_no_auto_settlement(
         assert boss.get("/api/admin/payments?status=rejected").json()["total"] == 1
         with factory() as session:
             wallet = session.scalar(select(Wallet).where(Wallet.guest_id == guest_id))
-            assert wallet.balance == 100
+            assert wallet.balance == 50
             assert session.get(PaymentSubmission, linked_id).reviewed_by == secretary_id
             assert session.get(PaymentSubmission, independent_id).reviewed_by == boss_id
-            assert registration_finance(session, registration_id).debt == 50
+            assert registration_finance(session, registration_id).debt == 0
             transactions = session.scalars(select(WalletTransaction)).all()
-            assert len(transactions) == 1
+            assert len(transactions) == 2
             assert transactions[0].payment_submission_id == linked_id
             assert transactions[0].registration_id is None
             assert session.scalar(select(func.count()).select_from(AuditLog).where(
@@ -149,7 +151,8 @@ def test_review_queue_access_approval_rejection_and_no_auto_settlement(
         assert sec.get(f"/api/admin/payments/{linked_id}").status_code == 404
 
 
-def test_two_concurrent_approvals_only_create_one_topup(management_environment):  # noqa: F811
+@pytest.mark.parametrize("linked", [False, True])
+def test_two_concurrent_approvals_only_create_one_topup(management_environment, linked):  # noqa: F811
     engine, _ = management_environment
     boss_id, _ = setup_admins(engine)
     factory = build_session_factory(engine)
@@ -162,6 +165,16 @@ def test_two_concurrent_approvals_only_create_one_topup(management_environment):
         session.add(Wallet(guest_id=guest_row.id, balance=0))
         payment = PaymentSubmission(guest_id=guest_row.id, amount=250,
                                     tracking_code="C", idempotency_key="concurrent-payment")
+        if linked:
+            event = Event(event_number=1, title="همزمان")
+            session.add(event)
+            session.flush()
+            reg = Registration(event_id=event.id, guest_id=guest_row.id, source="public")
+            session.add(reg)
+            session.flush()
+            session.add(EventCharge(registration_id=reg.id, type="entry", description="ورودی",
+                                    amount=150, created_by=boss_id))
+            payment.event_id = event.id
         session.add(payment)
         session.flush()
         payment_id, guest_id = payment.id, guest_row.id
@@ -184,7 +197,10 @@ def test_two_concurrent_approvals_only_create_one_topup(management_environment):
     assert sum(isinstance(result, dict) for result in outcomes) == 1
     assert "payment_already_reviewed" in outcomes
     with factory() as session:
-        assert session.scalar(select(Wallet.balance).where(Wallet.guest_id == guest_id)) == 250
+        assert session.scalar(select(Wallet.balance).where(
+            Wallet.guest_id == guest_id)) == (100 if linked else 250)
+        assert session.scalar(select(func.count()).select_from(WalletTransaction).where(
+            WalletTransaction.type == "settlement")) == (1 if linked else 0)
         rows = session.scalars(select(WalletTransaction).where(
             WalletTransaction.payment_submission_id == payment_id)).all()
         assert len(rows) == 1 and (rows[0].type, rows[0].amount) == ("topup", 250)

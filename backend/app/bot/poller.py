@@ -11,6 +11,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.bot.clients.base import BotDeliveryClient, BotDeliveryError
+from app.bot.clients.bale import BaleBotClient
 from app.bot.clients.telegram import TelegramBotClient
 from app.bot.dispatcher import dispatch_pending_outbox
 from app.bot.router import UpdateHandler, UpdateResult, process_update
@@ -19,11 +20,13 @@ from app.repositories import bot as bot_repo
 logger = logging.getLogger(__name__)
 
 TELEGRAM_POLLER_LOCK_KEY = 482917364501928374
+BALE_POLLER_LOCK_KEY = 482917364501928375
 POLL_BACKOFF_SECONDS: tuple[int, ...] = (2, 5, 15, 30)
 TELEGRAM_BOT_COMMANDS: list[dict[str, str]] = [
     {"command": "start", "description": "شروع مجدد و نمایش منوی اصلی"},
     {"command": "hashti", "description": "مشاهدهٔ هشتی‌های آینده"},
-    {"command": "pay", "description": "ثبت رسید پرداخت"},
+    {"command": "pay", "description": "پرداخت هشتی‌ها"},
+    {"command": "topup", "description": "شارژ مستقل کیف پول"},
     {"command": "wallet", "description": "وضعیت مالی و تسویه"},
     {"command": "link", "description": "اتصال حساب"},
     {"command": "unlink", "description": "مدیریت اتصال حساب"},
@@ -60,7 +63,7 @@ class TelegramPoller:
         *,
         engine: Engine,
         session_factory: sessionmaker[Session],
-        client: TelegramBotClient,
+        client: TelegramBotClient | BaleBotClient,
         outbox_clients: Mapping[str, BotDeliveryClient] | None = None,
         handler: UpdateHandler | None = None,
         poll_timeout: int = 30,
@@ -72,7 +75,7 @@ class TelegramPoller:
         self._engine = engine
         self._session_factory = session_factory
         self._client = client
-        self._outbox_clients = outbox_clients or {"telegram": client}
+        self._outbox_clients = outbox_clients or {client.platform: client}
         self._handler = handler
         self._poll_timeout = poll_timeout
         self._lock_key = lock_key
@@ -89,14 +92,14 @@ class TelegramPoller:
         )
         if not acquired:
             connection.close()
-            raise PollerAlreadyRunningError("Another Telegram poller already holds the lock")
+            raise PollerAlreadyRunningError(f"Another {self._client.platform} poller already holds the lock")
         return connection
 
     def _release_advisory_lock(self, connection) -> None:
         try:
             connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": self._lock_key})
         except Exception:
-            logger.exception("Failed to explicitly unlock Telegram poller advisory lock")
+            logger.exception("Failed to explicitly unlock bot poller advisory lock")
         finally:
             connection.close()
 
@@ -116,26 +119,29 @@ class TelegramPoller:
                 now_fn=self._now_fn,
             )
         except Exception:
-            logger.exception("Post-update outbox dispatch failed in Telegram poller")
+            logger.exception("Post-update outbox dispatch failed in bot poller")
 
     def run(self, *, max_cycles: int | None = None) -> PollerStats:
         stats = PollerStats()
         lock_conn = self._acquire_advisory_lock()
         try:
             # 1. Clean webhook state, register command menu (best-effort), and prepare offset.
-            self._client.delete_webhook(drop_pending_updates=False)
+            if self._client.platform == "telegram":
+                self._client.delete_webhook(drop_pending_updates=False)
+            else:
+                self._client.delete_webhook()
             set_commands = getattr(self._client, "set_my_commands", None)
-            if callable(set_commands):
+            if self._client.platform == "telegram" and callable(set_commands):
                 try:
                     set_commands(TELEGRAM_BOT_COMMANDS)
                 except Exception:
                     logger.warning("Could not register Telegram bot commands", exc_info=True)
             now = self._now_fn()
             with self._session_factory() as session, session.begin():
-                stats.reclaimed_on_startup = bot_repo.mark_telegram_processing_reclaimable(
-                    session, now=now
+                stats.reclaimed_on_startup = bot_repo.mark_platform_processing_reclaimable(
+                    session, platform=self._client.platform, now=now
                 )
-                offset = bot_repo.initial_telegram_poll_offset(session)
+                offset = bot_repo.initial_platform_poll_offset(session, platform=self._client.platform)
             stats.initial_offset = offset
             stats.final_offset = offset
 
@@ -153,7 +159,7 @@ class TelegramPoller:
                         allowed_updates=("message", "callback_query"),
                     )
                 except (BotDeliveryError, Exception):
-                    logger.exception("Telegram getUpdates failed; backing off")
+                    logger.exception("Bot getUpdates failed; backing off")
                     self._backoff(error_streak, stats)
                     error_streak += 1
                     continue
@@ -165,7 +171,7 @@ class TelegramPoller:
                     )
                     result = process_update(
                         self._session_factory,
-                        platform="telegram",
+                        platform=self._client.platform,
                         raw_update=raw_update,
                         client=self._client,
                         handler=self._handler,
@@ -200,7 +206,7 @@ class TelegramPoller:
 def install_shutdown_signals(stop_event: threading.Event) -> None:
     def _handle_signal(signum, frame) -> None:
         _ = (signum, frame)
-        logger.info("Shutdown signal received; stopping Telegram poller after current update")
+        logger.info("Shutdown signal received; stopping bot poller after current update")
         stop_event.set()
 
     for sig in (signal.SIGINT, signal.SIGTERM):

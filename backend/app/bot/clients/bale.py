@@ -275,6 +275,27 @@ class BaleBotClient:
         result = self._call_api("getWebhookInfo", json_body={})
         return result if isinstance(result, dict) else {}
 
+    def get_updates(
+        self,
+        *,
+        offset: int | None = None,
+        timeout: int = 30,
+        allowed_updates: tuple[str, ...] = ("message", "callback_query"),
+    ) -> list[dict]:
+        payload: dict[str, Any] = {
+            "timeout": timeout,
+            "allowed_updates": list(allowed_updates),
+        }
+        if offset is not None:
+            payload["offset"] = offset
+        poll_timeout = httpx.Timeout(
+            connect=5.0, read=float(timeout) + 10.0, write=15.0, pool=5.0
+        )
+        result = self._call_api("getUpdates", json_body=payload, timeout=poll_timeout)
+        if not isinstance(result, list):
+            raise BotDeliveryError("bale_invalid_updates_list", permanent=False)
+        return [item for item in result if isinstance(item, dict)]
+
     def download_file(
         self,
         file_id: str,

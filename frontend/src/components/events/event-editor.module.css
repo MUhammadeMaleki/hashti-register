@@ -3,6 +3,7 @@
 .editorHero::before { content:""; position:absolute; inset:0; background-image:radial-gradient(circle,#ffffff55 1px,transparent 1.5px); background-size:23px 23px; opacity:.55; pointer-events:none; }
 .editorHero::after { content:""; position:absolute; left:-1.8rem; bottom:-5rem; width:18rem; aspect-ratio:520/365; background:url('/hashti-mark.svg') center/contain no-repeat; filter:brightness(0) invert(1); opacity:.12; transform:rotate(-12deg); pointer-events:none; }
 .editorHero > * { position:relative; z-index:1; }
+.heroActions { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; }
 .heroEyebrow { display:inline-flex; padding:.2rem .65rem; border:1px solid #ffffff87; border-radius:99px; color:#eff9ff; font-size:.75rem; font-weight:800; }
 .editorHero h2 { margin:.65rem 0 .3rem; color:#fff; font-size:clamp(1.65rem,3vw,2.35rem); line-height:1.35; }
 .editorHero p { max-width:38rem; margin:0; color:#e2f3fb; font-size:.82rem; }

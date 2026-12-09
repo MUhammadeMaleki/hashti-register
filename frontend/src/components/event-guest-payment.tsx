@@ -8,6 +8,7 @@ import { errorMessage } from "@/lib/api";
 import { financeApi, type MyFinance } from "@/lib/finance";
 import { formatJalali, formatToman, persianDigits } from "@/lib/format";
 import { paymentsApi, type Payment } from "@/lib/payments";
+import { eventPaymentPath } from "@/lib/event-return-path";
 
 export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose }: {
   eventId: number; cardNumber: string | null; accountHolder: string | null; onClose: () => void;
@@ -61,7 +62,7 @@ export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose 
       setAmount(""); setTrackingCode(""); setReceipt(null);
       form.reset();
       await refresh();
-      setNotice("رسید ثبت شد. پس از تأیید، کیف پول شارژ می‌شود؛ بدهی خودکار تسویه نمی‌شود.");
+      setNotice("رسید ثبت شد. پس از تأیید، تا سقف مبلغ رسید از بدهی همین هشتی کم می‌شود و اضافهٔ مبلغ در کیف پول می‌ماند.");
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setBusy(false); }
   }
@@ -99,7 +100,7 @@ export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose 
     {loading ? <p role="status">در حال بررسی حساب…</p> :
       session?.actor_type !== "guest" || session.must_change_password ? <>
         <p>برای واریز مبلغ ورودی لطفاً وارد هشتی شوید.</p>
-        <Link className="event-guest-login" href={`/login?next=${encodeURIComponent(`/events/${eventId}`)}`}>
+        <Link className="event-guest-login" href={`/login?next=${encodeURIComponent(eventPaymentPath(eventId))}`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="8" r="3.5" /><path d="M4.5 20c.5-4 3-6 7.5-6s7 2 7.5 6" />
@@ -109,7 +110,7 @@ export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose 
       </> : !finance ? <p role="status">{fetching ? "در حال دریافت اطلاعات مالی…" :
         "اطلاعات مالی در دسترس نیست؛ دوباره تلاش کنید."}</p> :
       !registration ? <><p>برای واریز مبلغ ورودی لطفاً وارد هشتی شوید.</p>
-        <Link className="event-guest-login" href={`/login?next=${encodeURIComponent(`/events/${eventId}`)}`}>
+        <Link className="event-guest-login" href={`/login?next=${encodeURIComponent(eventPaymentPath(eventId))}`}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="8" r="3.5" /><path d="M4.5 20c.5-4 3-6 7.5-6s7 2 7.5 6" />
@@ -121,6 +122,7 @@ export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose 
           <p className="muted">شماره کارت هنوز در تنظیمات ثبت نشده است.</p>}
         <form className="form-stack event-receipt-form" onSubmit={submitReceipt}>
           <h3>ثبت رسید واریز برای این هشتی</h3>
+          <p className="muted">بعد از تأیید، تا سقف مبلغ رسید از بدهی همین هشتی کم می‌شود؛ باقی مبلغ در کیف پول شما می‌ماند. اگر برای همراهتان هم واریز کرده‌اید، برای انتقال سهم او با دبیر هماهنگ کنید.</p>
           <MoneyField id={`event-payment-amount-${eventId}`} label="مبلغ واریز (تومان)"
             value={amount} onValueChange={setAmount} required />
           <Field id={`event-payment-code-${eventId}`} label="کد پیگیری (اختیاری)" maxLength={200}
@@ -149,13 +151,13 @@ export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose 
         <div className="event-guest-payment-settlement"><h3>تسویهٔ بدهی همین هشتی</h3>
           {registration.is_cancelled ? <p>این هشتی لغو شده و تسویه مجاز نیست.</p> :
             registration.debt <= 0 ? <p>{registration.attendance === "pending" ?
-              "بعد از ثبت حضور و ایجاد بدهی، امکان تسویه فعال می‌شود." : "بدهی تسویه‌نشده‌ای ندارید."}</p> :
+              "در حال حاضر بدهی تسویه‌نشده‌ای ندارید." : "بدهی تسویه‌نشده‌ای ندارید."}</p> :
               <form className="form-stack" onSubmit={settle}>
                 <MoneyField id={`event-settlement-${eventId}`} label="مبلغ تسویه (تومان)"
                   value={settlementAmount} onValueChange={setSettlementAmount} required />
                 <Button type="submit" className="primary" disabled={busy || finance.wallet_balance <= 0}>
                   تسویه با کیف پول</Button>
-                {finance.wallet_balance <= 0 && <p className="muted">موجودی کافی نیست؛ ابتدا کیف پول را شارژ کنید.</p>}
+                {finance.wallet_balance <= 0 && <p className="muted">موجودی کافی نیست؛ از فرم همین صفحه برای این هشتی رسید ثبت کنید.</p>}
               </form>}
         </div>
       </>}

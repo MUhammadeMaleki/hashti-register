@@ -48,17 +48,17 @@ def queue_payment_submitted(
     session: Session,
     *,
     payment: PaymentSubmission,
-    event: Event,
+    event: Event | None,
     guest: Guest,
 ) -> None:
-    links = bot_repo.active_staff_links_for_event(session, event.id)
+    links = bot_repo.active_staff_links_for_event(session, event.id if event else None)
     if not links:
         return
     payload = {
         "payment_id": payment.id,
-        "event_id": event.id,
-        "event_number": event.event_number,
-        "event_title": event.title,
+        "event_id": event.id if event else None,
+        "event_number": event.event_number if event else None,
+        "event_title": event.title if event else None,
         "guest_id": guest.id,
         "guest_name": f"{guest.first_name} {guest.last_name}",
         "guest_phone": guest.phone,
@@ -90,6 +90,8 @@ def queue_payment_reviewed(
     payment: PaymentSubmission,
     event: Event | None,
     wallet_balance: int | None,
+    settled_amount: int = 0,
+    remaining_debt: int | None = None,
 ) -> None:
     submitted_rows = bot_repo.payment_submitted_outboxes(session, payment.id, lock=True)
     for row in submitted_rows:
@@ -129,6 +131,8 @@ def queue_payment_reviewed(
         "event_title": event.title if event is not None else None,
         "reject_reason": payment.reject_reason,
         "wallet_balance": wallet_balance,
+        "settled_amount": settled_amount,
+        "remaining_debt": remaining_debt,
     }
     for link in guest_links:
         bot_repo.add(

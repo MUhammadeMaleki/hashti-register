@@ -245,8 +245,11 @@ def format_help_message(
         "بدون نیاز به اتصال حساب.",
         f"• 🔗 اتصال حساب: برای ثبت رسید، دیدن وضعیت مالی و تسویه، حساب هشتی‌نشینی‌ات رو با "
         f"{link_hint} وصل کن.",
-        "• 💳 ثبت رسید و 👛 تسویه: بعد از اینکه دبیر یا مدیر هشتی رسیدت رو تأیید کرد، "
-        "کیف پولت شارژ می‌شه و می‌تونی بدهی هشتی‌ها رو از همون‌جا تسویه کنی.",
+        "• 💳 شارژ کیف پول: رسید واریزت رو بفرست؛ بعد از تأیید، اعتبارت اضافه می‌شه "
+        "و خودت انتخاب می‌کنی برای کدوم هشتی مصرف بشه.",
+        "• 👛 پرداخت هشتی‌ها: هشتی رو انتخاب کن و با کیف پول تسویه کن یا همون‌جا رسید بذار. "
+        "رسیدِ مخصوص هشتی بعد از تأیید، تا سقف مبلغش بدهی همون هشتی رو کم می‌کنه؛ "
+        "اضافهٔ مبلغ در کیف پولت می‌مونه.",
         "• 🔄 شروع مجدد: هر وقت خواستی به منوی اصلی برگردی، «شروع مجدد» رو بزن "
         "یا /start رو بفرست.",
     ]
@@ -299,14 +302,21 @@ def format_group_registration_result(
 
 
 def format_card_payment_instructions(
-    *, card_number: str | None, card_holder: str | None, event_number: int, event_title: str
+    *, card_number: str | None, card_holder: str | None,
+    event_number: int | None = None, event_title: str = ""
 ) -> str:
     lines = [
-        f"💳 ثبت رسید برای {format_event_label(event_number)} — {persian_digits(event_title)}"
+        (f"💳 ثبت رسید برای {format_event_label(event_number)} — {persian_digits(event_title)}"
+         if event_number is not None else "💳 شارژ مستقل کیف پول")
     ]
     if card_number or card_holder:
         lines.append(f"شماره کارت هشتی: {persian_digits(card_number) if card_number else '—'}")
         lines.append(f"به نام: {card_holder or '—'}")
+    lines.append(
+        "بعد از تأیید، تا سقف مبلغ رسید از بدهی همین هشتی کم می‌شه؛ اضافه‌اش در کیف پولت می‌مونه."
+        if event_number is not None else
+        "بعد از تأیید، کیف پولت شارژ می‌شه؛ هیچ هشتی‌ای خودکار تسویه نمی‌شه."
+    )
     lines.append("\nچقدر واریز کردی؟ مبلغ رو به تومان و بدون اعشار بنویس 👇")
     return "\n".join(lines)
 

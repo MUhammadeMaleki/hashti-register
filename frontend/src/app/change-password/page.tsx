@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { auth, errorMessage } from "@/lib/api";
 import { useSession } from "@/hooks/use-session";
 import { Button, Card, Field } from "@/components/ui";
+import { safeEventReturnPath } from "@/lib/event-return-path";
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -18,7 +19,7 @@ export default function ChangePasswordPage() {
     if (!session || session.actor_type !== "guest") router.replace("/login");
     else if (!session.must_change_password) {
       const requested = new URLSearchParams(window.location.search).get("next");
-      router.replace(requested && /^\/events\/\d+$/.test(requested) ? requested : "/account");
+      router.replace(safeEventReturnPath(requested));
     }
   }, [loading, session, router, done]);
   async function submit(event: FormEvent<HTMLFormElement>) {

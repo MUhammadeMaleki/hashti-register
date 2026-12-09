@@ -4,8 +4,6 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button, Card } from "@/components/ui";
 import { SourceBadge } from "@/components/source-badge";
-import { EventOrders } from "@/components/events/event-orders";
-import { EventFinanceDialog } from "@/components/events/event-finance-dialog";
 import { errorMessage } from "@/lib/api";
 import { formatToman, persianDigits } from "@/lib/format";
 import { registrationsApi, type Attendance, type EventRegistration } from "@/lib/registrations";
@@ -16,8 +14,9 @@ const labels: Record<Attendance, string> = {
   absent_forfeited: "غایب، با هزینه",
 };
 
-export function EventAttendanceTable({ eventId, cancelled, registrationOpen, refresh }: {
+export function EventAttendanceTable({ eventId, cancelled, registrationOpen, refresh, onChanged }: {
   eventId: number; cancelled: boolean; registrationOpen: boolean; refresh: number;
+  onChanged: () => void;
 }) {
   const [rows, setRows] = useState<EventRegistration[]>([]);
   const [total, setTotal] = useState(0);
@@ -25,17 +24,18 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [ordersId, setOrdersId] = useState<number | null>(null);
-  const [financeId, setFinanceId] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const ordersRow = rows.find((row) => row.id === ordersId);
-  const financeRow = rows.find((row) => row.id === financeId && row.status === "active");
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
     registrationsApi.eventList(eventId, offset).then((page) => {
       if (!active) return;
+      if (offset > 0 && offset >= page.total) {
+        setOffset(Math.max(0, Math.ceil(page.total / 50) - 1) * 50);
+        return;
+      }
       setRows(page.items); setTotal(page.total); setError("");
     }).catch((caught) => { if (active) setError(errorMessage(caught)); })
       .finally(() => { if (active) setLoading(false); });
@@ -48,7 +48,7 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
     try {
       await registrationsApi.setAttendance(registrationId, attendance, crypto.randomUUID());
       setNotice("وضعیت حضور ذخیره شد.");
-      setRevision((value) => value + 1);
+      onChanged();
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setBusyId(null); }
   }
@@ -66,9 +66,9 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
         setNotice("همان ثبت‌نام با حضور نامشخص دوباره فعال شد؛ هزینه‌ای ایجاد نشد.");
       } else {
         const result = await registrationsApi.cancel(row.id);
-        setNotice(`${result.refunded_total} تومان به کیف پول مهمان برگشت داده شد.`);
+        setNotice(`${formatToman(result.refunded_total)} به کیف پول هشتی‌نشین برگشت داده شد.`);
       }
-      setRevision((value) => value + 1);
+      onChanged();
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setBusyId(null); }
   }
@@ -79,8 +79,7 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
     {notice && <p className="alert success" role="status">{notice}</p>}
     {loading && <p role="status">در حال دریافت مهمان‌ها…</p>}
     <div className={`table-scroll ${styles.tableScroll}`}><table className={styles.table}><thead><tr><th>هشتی‌نشین</th><th>موبایل</th>
-      <th>ثبت‌نام</th><th>حضور</th><th>هزینهٔ فعال</th><th>تخفیف</th><th>تسویه</th>
-      <th>بدهی</th><th>اعتبار</th><th>رسید همین هشتی</th><th>سفارش‌ها</th><th>عملیات</th></tr></thead><tbody>
+      <th>ثبت‌نام</th><th>حضور</th><th>عملیات ثبت‌نام</th></tr></thead><tbody>
       {rows.map((row) => <tr key={row.id}>
         <td><Link className={`text-link ${styles.guestName}`} href={`/panel/guests/${row.guest_id}`}>
           {row.first_name} {row.last_name}</Link></td><td dir="ltr">{persianDigits(row.phone)}</td>
@@ -93,31 +92,13 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
           <option value="absent_kept">{labels.absent_kept}</option>
           <option value="absent_forfeited">{labels.absent_forfeited}</option>
         </select></td>
-        <td>{formatToman(row.active_charge_total)}</td>
-        <td>{formatToman(row.active_discounts)}</td>
-        <td>{formatToman(row.active_settlements)}</td><td>{formatToman(row.debt)}</td>
-        <td>{formatToman(row.wallet_balance)}</td>
-        <td>{row.event_payments.length ? <div className="event-payment-list">
-          {row.event_payments.map((payment) => <Link key={payment.id}
-            href={`/panel/payments?receipt=${payment.id}`} className={`event-payment-tag is-${payment.status}`}
-            title="رسید مرتبط با این هشتی؛ به‌معنی تسویهٔ بدهی نیست">
-            {formatToman(payment.amount)} · {payment.status === "pending" ? "در انتظار بررسی" :
-              payment.status === "approved" ? "تأییدشده" : "ردشده"}</Link>)}
-        </div> : <span className="muted">رسیدی ثبت نشده</span>}</td>
-        <td><Button type="button" className="secondary" aria-haspopup="dialog"
-          onClick={() => setOrdersId(row.id)}>مشاهده</Button></td>
-        <td><div className={styles.actions}><Button type="button" className="secondary"
-          disabled={cancelled || row.status !== "active" ||
-            row.debt + row.active_settlements + row.active_discounts <= 0 || busyId !== null}
-          aria-haspopup="dialog" onClick={() => setFinanceId(row.id)}>
-          امور مالی
-        </Button>{row.status === "active" ? <Button type="button" className="danger-button"
+        <td><div className={styles.actions}>{row.status === "active" ? <Button type="button" className="danger-button"
           disabled={cancelled || busyId !== null} onClick={() => changeRegistration(row)}>
           لغو ثبت‌نام</Button> : <Button type="button" className="secondary"
           disabled={cancelled || !registrationOpen || busyId !== null}
           onClick={() => changeRegistration(row)}>فعال‌سازی مجدد</Button>}</div></td>
       </tr>)}</tbody></table></div>
-    {!loading && rows.length === 0 && <p className="muted">هنوز مهمانی ثبت‌نام نکرده است.</p>}
+    {!loading && rows.length === 0 && <p className="muted">هنوز هشتی‌نشینی ثبت‌نام نکرده است.</p>}
     <div className="pagination"><span>{total.toLocaleString("fa-IR")} ثبت‌نام</span>
       {offset > 0 && <Button type="button" className="secondary" onClick={() => {
         setLoading(true); setOffset(Math.max(0, offset - 50)); }}>قبلی</Button>}
@@ -125,9 +106,5 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
         setLoading(true); setOffset(offset + 50); }}>بعدی</Button>}
       <Button type="button" className="secondary" onClick={() => {
         setLoading(true); setRevision((value) => value + 1); }}>تازه‌سازی</Button></div>
-  </Card>{ordersRow && <EventOrders row={ordersRow} cancelled={cancelled} refresh={revision}
-    onChanged={() => setRevision((value) => value + 1)} onDismiss={() => setOrdersId(null)} />}
-  {financeRow && !cancelled && <EventFinanceDialog row={financeRow} revision={revision}
-    onChanged={() => setRevision((value) => value + 1)} onDismiss={() => setFinanceId(null)} />}
-  </div>;
+  </Card></div>;
 }

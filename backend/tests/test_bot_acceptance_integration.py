@@ -19,7 +19,6 @@ from app.models import (
     BotLink,
     BotOutbox,
     Event,
-    EventCharge,
     EventSecretary,
     Guest,
     GuestAccount,
@@ -162,27 +161,18 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
         m["chat_id"] == guest_chat and "تأیید شد" in m["text"] for m in client.messages
     )
 
-    # 5) Attendance charge added (120,000) -> Guest settles min(120,000, 100,000) = 100,000 in Bot!
+    # 5) Receipt already settled 100,000 of the 120,000 entry before attendance.
     with factory() as session, session.begin():
         reg = session.scalar(select(Registration).where(Registration.event_id == event_id))
         assert reg is not None
-        session.add(
-            EventCharge(
-                registration_id=reg.id,
-                type="order",
-                description="ورودی و سفارش",
-                amount=120_000,
-                created_by=secretary_id,
-            )
-        )
         reg_id = reg.id
         guest_id = reg.guest_id
 
     assert guest_bot.cb("wl:menu") == UpdateResult.PROCESSED
     assert guest_bot.cb(f"st:show:{reg_id}") == UpdateResult.PROCESSED
-    assert guest_bot.cb(_find_cb(client.messages[-1], f"st:ok:{reg_id}:")) == UpdateResult.PROCESSED
-    assert "مبلغ تسویه‌شده: ۱۰۰٬۰۰۰ تومان" in client.messages[-1]["text"]
-    assert "ماندهٔ بدهی این هشتی: ۲۰٬۰۰۰ تومان" in client.messages[-1]["text"]
+    assert "تسویه‌های انجام‌شده: ۱۰۰٬۰۰۰ تومان" in client.messages[-1]["text"]
+    assert "ماندهٔ بدهی: ۲۰٬۰۰۰ تومان" in client.messages[-1]["text"]
+    assert _find_cb(client.messages[-1], "py:receipt:") == f"py:receipt:{event_id}"
 
     # 6) Admin revokes guest's bot link -> subsequent /wallet is blocked immediately!
     with factory() as session:
@@ -195,7 +185,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
             actor_id=secretary_id,
         )
     assert guest_bot.msg("/wallet") == UpdateResult.PROCESSED
-    assert "ابتدا باید حساب خود را متصل کنید" in client.messages[-1]["text"]
+    assert "اول باید حسابت رو به ربات وصل کنی" in client.messages[-1]["text"]
 
     # Verify zero GuestAccount rows and clean final DB state.
     with factory() as session:

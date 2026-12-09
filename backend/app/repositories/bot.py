@@ -26,7 +26,7 @@ def link_for_update(session: Session, link_id: int) -> BotLink | None:
     return session.scalar(select(BotLink).where(BotLink.id == link_id).with_for_update())
 
 
-def active_staff_links_for_event(session: Session, event_id: int) -> list[BotLink]:
+def active_staff_links_for_event(session: Session, event_id: int | None) -> list[BotLink]:
     statement = (
         select(BotLink)
         .join(User, User.id == BotLink.user_id)
@@ -41,7 +41,8 @@ def active_staff_links_for_event(session: Session, event_id: int) -> list[BotLin
             BotLink.actor_type == "user",
             BotLink.revoked_at.is_(None),
             User.is_active.is_(True),
-            or_(User.role == "super_admin", EventSecretary.event_id == event_id),
+            (User.role == "super_admin" if event_id is None else
+             or_(User.role == "super_admin", EventSecretary.event_id == event_id)),
         )
         .order_by(BotLink.id)
         .distinct(BotLink.id)
@@ -309,10 +310,14 @@ def release_processing_update(session: Session, *, platform: str, update_id: int
 
 
 def mark_telegram_processing_reclaimable(session: Session, *, now: datetime) -> int:
+    return mark_platform_processing_reclaimable(session, platform="telegram", now=now)
+
+
+def mark_platform_processing_reclaimable(session: Session, *, platform: str, now: datetime) -> int:
     result = session.execute(
         update(BotProcessedUpdate)
         .where(
-            BotProcessedUpdate.platform == "telegram",
+            BotProcessedUpdate.platform == platform,
             BotProcessedUpdate.status == "processing",
         )
         .values(updated_at=now - timedelta(seconds=120))
@@ -321,9 +326,13 @@ def mark_telegram_processing_reclaimable(session: Session, *, now: datetime) -> 
 
 
 def initial_telegram_poll_offset(session: Session) -> int:
+    return initial_platform_poll_offset(session, platform="telegram")
+
+
+def initial_platform_poll_offset(session: Session, *, platform: str) -> int:
     max_final = session.scalar(
         select(func.max(BotProcessedUpdate.update_id)).where(
-            BotProcessedUpdate.platform == "telegram",
+            BotProcessedUpdate.platform == platform,
             BotProcessedUpdate.status.in_(("processed", "failed_permanent")),
         )
     )

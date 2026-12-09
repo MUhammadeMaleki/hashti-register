@@ -88,6 +88,16 @@ const messages: Record<string, string> = {
   platform_account_already_linked: "این اکانت پیام‌رسان به پروفایل دیگری متصل است.",
   link_code_rate_limited: "تعداد تلاش‌های ناموفق به سقف رسیده است؛ ۱۵ دقیقه دیگر تلاش کنید.",
   short_code_bale_only: "کد کوتاه فقط برای ربات بله پشتیبانی می‌شود.",
+  preview_stale: "اطلاعات یا اعتبار پیش‌نمایش تغییر کرده است؛ پیش‌نمایش تازه بگیرید.",
+  channel_unavailable: "بستر انتخاب‌شده برای یکی از هشتی‌نشین‌ها دیگر در دسترس نیست.",
+  message_kind_unavailable: "این نوع پیام برای یکی از هشتی‌نشین‌ها دیگر مجاز نیست.",
+  message_too_long: "متن پیام بیش از حد مجاز طولانی است؛ الگوی پیام را کوتاه‌تر کنید.",
+  message_template_invalid: "متن پیام معتبر نیست؛ آن را بررسی کنید.",
+  message_template_length_invalid: "متن الگو خالی است یا از ۸۰۰ نویسه بیشتر شده است.",
+  message_template_tokens_invalid: "یکی از متغیرها ناشناخته یا نادرست نوشته شده است؛ متن پیام را بررسی کنید.",
+  message_template_text_invalid: "در متن آزاد الگو عدد، لینک یا متغیرِ دستی ننویسید؛ برای اطلاعات شخصی از متغیرهای آماده استفاده کنید.",
+  survey_payment_claim: "در پیامِ فقط نظرسنجی نباید دربارهٔ بدهی یا پرداخت بنویسید.",
+  duplicate_registration_id: "برای یک هشتی‌نشین، یک بستر بیش از یک بار انتخاب شده است.",
 };
 
 export function errorMessage(error: unknown): string {

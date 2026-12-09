@@ -176,7 +176,7 @@ def _send_review_outcome(
         client.send_message(
             chat_id,
             f"✅ رسید #{persian_digits(payment_id)} با موفقیت تأیید شد.{balance_line}\n"
-            "(تأیید رسید فقط کیف پول رو شارژ می‌کنه و هشتی رو خودکار تسویه نمی‌کنه.)",
+            f"تسویهٔ خودکار همین هشتی: {format_toman(int(info.get('settled_amount') or 0))}",
         )
     else:
         answer_callback_safely(client, callback_query_id, "رد شد")

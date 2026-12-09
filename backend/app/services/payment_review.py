@@ -1,4 +1,4 @@
-"""Atomic review of guest receipts without automatic event settlement."""
+"""Approve a receipt and settle its event atomically; independent topups stay available."""
 
 import hashlib
 from datetime import UTC, datetime
@@ -9,9 +9,17 @@ from app.models import AuditLog
 from app.repositories import events as events_repo
 from app.repositories import finance as finance_repo
 from app.repositories import payments as payments_repo
+from app.repositories import registrations as registrations_repo
 from app.services.auth import Actor
 from app.services.bot_notifications import queue_payment_reviewed
-from app.services.finance import EffectResult, FinanceError, append_transaction, run_idempotent
+from app.services.finance import (
+    EffectResult,
+    FinanceError,
+    append_transaction,
+    registration_finance,
+    run_idempotent,
+)
+from app.services.settlements import settle_registration_in_transaction
 
 
 def review_payment(
@@ -53,7 +61,17 @@ def review_payment(
         payment.reject_reason = None if approve else reason
         transaction_id = None
         wallet_balance = None
+        settlement_id = None
+        settled_amount = 0
+        remaining_debt = None
+        event = None
         if approve:
+            # Match the event -> registration -> wallet locking order of manual settlements.
+            event = (events_repo.event_for_update(current, payment.event_id)
+                     if payment.event_id is not None else None)
+            registration = (registrations_repo.registration_by_event_guest(
+                current, event.id, payment.guest_id, lock=True,
+            ) if event is not None else None)
             wallet = finance_repo.wallet_by_guest(current, payment.guest_id, lock=True)
             if wallet is None:
                 raise FinanceError("wallet_not_found", 404)
@@ -69,6 +87,17 @@ def review_payment(
                 key=operation + ":" + hashlib.sha256(f"{actor.id}:{key}".encode()).hexdigest(),
             )
             transaction_id = transaction.id
+            if registration is not None:
+                remaining_debt = registration_finance(current, registration.id).debt
+            if (event is not None and not event.is_cancelled and registration is not None
+                    and registration.status == "active" and remaining_debt > 0):
+                settled_amount = min(payment.amount, remaining_debt)
+                settlement = settle_registration_in_transaction(
+                    current, registration_id=registration.id, amount=settled_amount,
+                    actor=actor, key=f"receipt:{payment.id}",
+                )
+                settlement_id = settlement.body["transaction_id"]
+                remaining_debt = settlement.body["debt"]
             wallet_balance = wallet.balance
         finance_repo.add(
             current,
@@ -86,6 +115,9 @@ def review_payment(
                     "transaction_id": transaction_id,
                     "amount": payment.amount,
                     "event_id": payment.event_id,
+                    "settlement_transaction_id": settlement_id,
+                    "settled_amount": settled_amount,
+                    "remaining_debt": remaining_debt,
                 },
             ),
         )
@@ -99,6 +131,8 @@ def review_payment(
             payment=payment,
             event=event,
             wallet_balance=wallet_balance,
+            settled_amount=settled_amount,
+            remaining_debt=remaining_debt,
         )
         body = {
             "id": payment.id,
@@ -108,6 +142,9 @@ def review_payment(
             "reviewed_at": payment.reviewed_at.isoformat(),
             "transaction_id": transaction_id,
             "wallet_balance": wallet_balance,
+            "settlement_transaction_id": settlement_id,
+            "settled_amount": settled_amount,
+            "remaining_debt": remaining_debt,
         }
         return EffectResult(200, body, "payment_submission", payment.id)
 

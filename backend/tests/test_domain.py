@@ -40,9 +40,14 @@ def test_empty_schema_upgrades_to_head(postgres_engine):
             configuration.attributes["connection"] = connection
             command.upgrade(configuration, "head")
             names = set(inspect(connection).get_table_names(schema=schema))
-            assert len(names) == 25  # 24 domain tables plus Alembic version
+            assert len(names) == 28  # 27 domain tables plus Alembic version
             assert "event_discounts" in names
             assert "wallet_transactions" in names
+            assert {
+                "event_message_batches",
+                "event_message_deliveries",
+                "event_message_attempts",
+            }.issubset(names)
             assert {
                 "bot_links",
                 "bot_link_tokens",

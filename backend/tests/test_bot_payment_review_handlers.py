@@ -170,7 +170,7 @@ def test_bot_approve_and_reject_with_optional_reason_dual_role_and_outbox(
         p1_id, p2_id, p3_id = p1.id, p2.id, p3.id
         guest_id, reg_id = guest.id, reg.id
 
-    # 1) Assigned secretary approves p1 on Telegram -> credits wallet once, NO auto-settlement.
+    # 1) Approval tops up once and settles this registration's current debt.
     assert (
         process_update(
             factory,
@@ -181,7 +181,8 @@ def test_bot_approve_and_reject_with_optional_reason_dual_role_and_outbox(
         == UpdateResult.PROCESSED
     )
     assert "با موفقیت تأیید شد" in tg_client.messages[-1]["text"]
-    assert "۱۵۰٬۰۰۰ تومان" in tg_client.messages[-1]["text"]
+    assert "۳۰٬۰۰۰ تومان" in tg_client.messages[-1]["text"]
+    assert "۱۲۰٬۰۰۰ تومان" in tg_client.messages[-1]["text"]
     assert (sec_chat, 777) in tg_client.cleared
 
     # Re-clicking pr:ok by the SAME secretary is idempotent (zero duplicate topup).
@@ -196,12 +197,12 @@ def test_bot_approve_and_reject_with_optional_reason_dual_role_and_outbox(
     )
 
     with factory() as session:
-        assert session.scalar(select(Wallet.balance).where(Wallet.guest_id == guest_id)) == 150_000
+        assert session.scalar(select(Wallet.balance).where(Wallet.guest_id == guest_id)) == 30_000
         txs = session.scalars(
             select(WalletTransaction).where(WalletTransaction.payment_submission_id == p1_id)
         ).all()
         assert len(txs) == 1
-        assert registration_finance(session, reg_id).debt == 120_000
+        assert registration_finance(session, reg_id).debt == 0
         audit = session.scalar(select(AuditLog).where(AuditLog.action == "payment.approve"))
         assert audit is not None and audit.metadata_json["channel"] == "telegram"
         reviewed_outbox = session.scalar(
@@ -245,7 +246,7 @@ def test_bot_approve_and_reject_with_optional_reason_dual_role_and_outbox(
         assert row_p2 is not None
         assert row_p2.status == "rejected"
         assert row_p2.reject_reason == "مبلغ با رسید مطابقت ندارد"
-        assert session.scalar(select(Wallet.balance).where(Wallet.guest_id == guest_id)) == 150_000
+        assert session.scalar(select(Wallet.balance).where(Wallet.guest_id == guest_id)) == 30_000
         rej_outbox = session.scalar(
             select(BotOutbox).where(
                 BotOutbox.event_type == "payment_reviewed",
@@ -373,7 +374,7 @@ def test_bot_review_live_authorization_and_stale_button_best_effort_clear(
         )
         == UpdateResult.PROCESSED
     )
-    assert "یافت نشد" in client.messages[-1]["text"]
+    assert "پیدا نشد" in client.messages[-1]["text"]
 
     # 2) Unassigned secretary blocked on both approve and reject.
     assert (
@@ -407,7 +408,7 @@ def test_bot_review_live_authorization_and_stale_button_best_effort_clear(
         )
         == UpdateResult.PROCESSED
     )
-    assert "یافت نشد" in client.messages[-1]["text"]
+    assert "پیدا نشد" in client.messages[-1]["text"]
 
     # 4) Payment gets rejected on web -> stale bot approve click reports final status & clears!
     with factory() as session:

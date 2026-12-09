@@ -80,24 +80,23 @@ def _show_unlink_menu(
 def _show_link_menu(client: BotPlatformClient, *, platform: Platform, chat_id: int) -> None:
     if platform == "bale" and not BALE_CAPABILITIES.supports_deep_link:
         text = (
-            "🔗 اتصال حساب سایت هشتی به ربات\n\n"
+            "🔗 اتصال ربات به سایت هشتی\n\n"
             "شمارهٔ بله‌ات با شماره‌ای که توی سایت هشتی ثبت کردی یکیه؟ 📱\n"
             "فقط «ارسال شماره تماس من» رو بزن تا حسابت وصل بشه. اگه هنوز حساب نداری، "
             "بعد از ارسال شماره می‌تونی بسازیش.\n\n"
             "شماره‌ها فرق دارن؟ نگران نباش 😊 برو توی پروفایلت در سایت هشتی، "
             "از بخش «اتصال به ربات» کد اتصال ۸ کاراکتری بگیر و گزینهٔ «ورود کد اتصال یک‌بارمصرف» "
-            "رو بزن. برای حساب دبیر یا مدیر هشتی هم کد اتصال رو از پنل مدیریت بگیر. 🔐\n\n"
+            "رو بزن. 🔐\n\n"
             "این راه رو گذاشتیم چون ممکنه شمارهٔ سایتت با شمارهٔ شبکه‌های اجتماعی‌ات یکی نباشه. 🌱"
         )
     else:
         text = (
-            "🔗 اتصال حساب سایت هشتی به ربات\n\n"
+            "🔗 اتصال ربات به سایت هشتی\n\n"
             "شمارهٔ تلگرامت با شماره‌ای که توی سایت هشتی ثبت کردی یکیه؟ 📱\n"
             "فقط «ارسال شماره تماس من» رو بزن تا حسابت وصل بشه. اگه هنوز حساب نداری، "
             "بعد از ارسال شماره می‌تونی بسازیش.\n\n"
             "شماره‌ها فرق دارن؟ نگران نباش 😊 برو توی پروفایلت در سایت هشتی، "
-            "از بخش «اتصال به ربات» لینک یک‌بارمصرف بگیر و بازش کن. "
-            "برای حساب دبیر یا مدیر هشتی هم لینک رو از پنل مدیریت بگیر. 🔐\n\n"
+            "از بخش «اتصال به ربات» لینک یک‌بارمصرف بگیر و بازش کن. 🔐\n\n"
             "این راه رو گذاشتیم چون ممکنه شمارهٔ سایتت با شمارهٔ شبکه‌های اجتماعی‌ات یکی نباشه. 🌱"
         )
     client.send_message(chat_id, text, reply_markup=link_method_keyboard(platform=platform))
@@ -148,7 +147,7 @@ def _handle_callback(
 
     if data == "hl:show":
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         answer_callback_safely(client, update.callback_query_id)
         _send_help(session_factory, client, platform=platform, chat_id=chat_id)
         return True
@@ -165,14 +164,14 @@ def _handle_callback(
 
     if data == "lk:menu":
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         answer_callback_safely(client, update.callback_query_id)
         _show_link_menu(client, platform=platform, chat_id=chat_id)
         return True
 
     if data == "lk:web_help":
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         answer_callback_safely(client, update.callback_query_id)
         platform_name = "بله" if platform == "bale" else "تلگرام"
         your_platform = "بله‌ات" if platform == "bale" else "تلگرامت"
@@ -235,7 +234,7 @@ def _handle_callback(
                 h.set_state(BotState.LINK_NEW_GUEST_FIRST_NAME, {"phone": phone})
                 next_action = "ask_first_name"
             else:
-                h.reset_to_idle()
+                h.reset_to_idle(preserve_payment_return=True)
                 next_action = "show_diff_phone"
         answer_callback_safely(client, update.callback_query_id)
         if next_action == "ask_first_name":
@@ -264,7 +263,7 @@ def _handle_callback(
 
     if data == "ul:menu":
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         answer_callback_safely(client, update.callback_query_id)
         _show_unlink_menu(
             session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
@@ -274,7 +273,7 @@ def _handle_callback(
     if data in {"ul:guest", "ul:user"}:
         target_role = "guest" if data == "ul:guest" else "user"
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         try:
             with session_factory() as session:
                 unlink_by_platform_user(
@@ -325,7 +324,7 @@ def _handle_message(
 
     if text in {"/help", BTN_HELP}:
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         _send_help(session_factory, client, platform=platform, chat_id=chat_id)
         return True
 
@@ -334,7 +333,7 @@ def _handle_message(
 
     if text == "/start" or text.startswith("/start ") or text == BTN_RESTART:
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=text.startswith("/start "))
         parts = text.split(maxsplit=1) if text.startswith("/start ") else []
         if len(parts) == 2 and parts[1].strip():
             raw_token = parts[1].strip()
@@ -380,7 +379,7 @@ def _handle_message(
 
     if text == "/link":
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         _show_link_menu(client, platform=platform, chat_id=chat_id)
         return True
 
@@ -430,7 +429,7 @@ def _handle_message(
                 )
                 return True
             with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-                h.reset_to_idle()
+                h.reset_to_idle(preserve_payment_return=True)
             send_home_menu(
                 session_factory,
                 client,
@@ -442,7 +441,7 @@ def _handle_message(
             return True
 
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         send_home_menu(
             session_factory,
             client,
@@ -473,7 +472,7 @@ def _handle_message(
                 )
         except BotLinkError as error:
             with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-                h.reset_to_idle()
+                h.reset_to_idle(preserve_payment_return=True)
             client.send_message(
                 chat_id,
                 ERROR_MESSAGES.get(error.code, ERROR_MESSAGES["temporary_error"]),
@@ -506,7 +505,7 @@ def _handle_message(
             return True
 
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         client.send_message(chat_id, "شماره‌ات تأیید شد ✅", reply_markup=persistent_nav_keyboard())
         send_home_menu(
             session_factory,
@@ -564,7 +563,7 @@ def _handle_message(
         except BotLinkError as error:
             prefix = ERROR_MESSAGES.get(error.code, ERROR_MESSAGES["temporary_error"])
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            h.reset_to_idle()
+            h.reset_to_idle(preserve_payment_return=True)
         send_home_menu(
             session_factory,
             client,

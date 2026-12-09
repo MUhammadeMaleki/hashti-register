@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     bale_bot_username: str | None = None
     bale_webhook_secret: SecretStr | None = None
     bale_webhook_base_url: str | None = None
+    kavenegar_enabled: bool = False
+    kavenegar_api_key: SecretStr | None = None
+    kavenegar_sender: str | None = None
 
     @field_validator("database_url", "test_database_url")
     @classmethod
@@ -61,7 +64,9 @@ class Settings(BaseSettings):
                 raise ValueError("HASHTI_AUTH_SECRET must be 64 random hex characters")
         return value
 
-    @field_validator("telegram_bot_token", "bale_bot_token", "bale_webhook_secret")
+    @field_validator(
+        "telegram_bot_token", "bale_bot_token", "bale_webhook_secret", "kavenegar_api_key"
+    )
     @classmethod
     def empty_bot_secret_to_none(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not value.get_secret_value():
@@ -81,6 +86,13 @@ class Settings(BaseSettings):
         if value is None:
             return None
         return value.strip().lstrip("@") or None
+
+    @field_validator("kavenegar_sender")
+    @classmethod
+    def normalize_kavenegar_sender(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
 
     @field_validator("telegram_proxy_url")
     @classmethod
@@ -140,4 +152,6 @@ class Settings(BaseSettings):
                 raise ValueError("HASHTI_BALE_BOT_USERNAME is required when Bale is enabled")
             if self.bale_webhook_secret is None:
                 raise ValueError("HASHTI_BALE_WEBHOOK_SECRET is required when Bale is enabled")
+        if self.kavenegar_enabled and self.kavenegar_api_key is None:
+            raise ValueError("HASHTI_KAVENEGAR_API_KEY is required when Kavenegar is enabled")
         return self

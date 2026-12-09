@@ -143,11 +143,11 @@ def test_telegram_link_menu_explains_both_linking_paths():
     _show_link_menu(client, platform="telegram", chat_id=17100)
 
     message = client.messages[-1]
-    assert "اتصال حساب سایت هشتی به ربات" in message["text"]
+    assert "🔗 اتصال ربات به سایت هشتی" in message["text"]
     assert "ارسال شماره تماس من" in message["text"]
     assert "لینک یک‌بارمصرف" in message["text"]
     assert "شمارهٔ شبکه‌های اجتماعی‌ات" in message["text"]
-    assert "حساب دبیر یا مدیر هشتی" in message["text"]
+    assert "حساب دبیر یا مدیر هشتی" not in message["text"]
     assert {"lk:contact", "lk:web_help"} <= inline_callbacks(message)
 
 
@@ -156,7 +156,8 @@ def test_bale_link_menu_matches_friendly_tone_with_code_flow():
     _show_link_menu(client, platform="bale", chat_id=17101)
 
     message = client.messages[-1]
-    assert "اتصال حساب سایت هشتی به ربات" in message["text"]
+    assert "🔗 اتصال ربات به سایت هشتی" in message["text"]
+    assert "حساب دبیر یا مدیر هشتی" not in message["text"]
     assert "شمارهٔ بله‌ات" in message["text"]
     assert "ارسال شماره تماس من" in message["text"]
     assert "کد اتصال ۸ کاراکتری" in message["text"]
@@ -276,7 +277,7 @@ def test_router_telegram_start_deep_link_dual_role_and_independent_unlink(
         == UpdateResult.PROCESSED
     )
     assert "حساب هشتی‌نشینی" in client.messages[-1]["text"]
-    assert {"py:start", "wl:menu", "ul:menu"} <= inline_callbacks(client.messages[-1])
+    assert {"py:topup", "wl:menu", "ul:menu"} <= inline_callbacks(client.messages[-1])
 
     # 3. /start <staff_token> adds staff role (dual role!).
     assert (

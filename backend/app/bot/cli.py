@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 import threading
+from pathlib import Path
 
 from app.bot.clients.bale import BaleBotClient, build_bale_webhook_url
 from app.bot.clients.telegram import TelegramBotClient
@@ -13,9 +14,23 @@ from app.bot.dispatcher import (
     close_clients,
     dispatch_pending_outbox,
 )
-from app.bot.poller import PollerAlreadyRunningError, TelegramPoller, install_shutdown_signals
+from app.bot.poller import (
+    BALE_POLLER_LOCK_KEY,
+    PollerAlreadyRunningError,
+    TelegramPoller,
+    install_shutdown_signals,
+)
 from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory
+from app.services.event_message_dispatch import (
+    dispatch_bot_event_messages,
+    event_message_queue_health,
+)
+from app.services.kavenegar import KavenegarClient
+from app.services.sms_message_dispatch import (
+    dispatch_sms_event_messages,
+    reconcile_sms_statuses,
+)
 
 
 def run_dispatch_once(settings: Settings, *, limit: int = 20) -> dict:
@@ -44,6 +59,129 @@ def run_cleanup(settings: Settings) -> dict[str, int]:
     try:
         sessions = build_session_factory(engine)
         return cleanup_expired_bot_data(sessions)
+    finally:
+        engine.dispose()
+
+
+def run_event_message_dispatch_once(settings: Settings, *, limit: int = 20) -> dict:
+    engine = build_engine(settings.database_url.get_secret_value())
+    clients = build_enabled_clients(settings)
+    try:
+        sessions = build_session_factory(engine)
+        return dispatch_bot_event_messages(
+            sessions, settings=settings, clients=clients, limit=limit,
+        )
+    finally:
+        close_clients(clients)
+        engine.dispose()
+
+
+def _run_event_message_loop(
+    dispatch_once,
+    *,
+    stop_event: threading.Event,
+    interval_seconds: float,
+) -> None:
+    if interval_seconds <= 0:
+        raise ValueError("interval_seconds_must_be_positive")
+    while not stop_event.is_set():
+        try:
+            result = dispatch_once()
+            if result["claimed"] or result["recovered"]:
+                print(json.dumps(result, ensure_ascii=False), flush=True)
+        except Exception as error:
+            # Provider credentials and message bodies must never appear in worker logs.
+            print(
+                f"Event message worker error: {type(error).__name__}",
+                file=sys.stderr,
+                flush=True,
+            )
+        stop_event.wait(interval_seconds)
+
+
+def run_event_message_worker(
+    settings: Settings, *, limit: int = 20, interval_seconds: float = 3.0,
+) -> int:
+    if not 1 <= limit <= 100:
+        raise ValueError("limit_out_of_range")
+    if interval_seconds <= 0:
+        raise ValueError("interval_seconds_must_be_positive")
+    stop_event = threading.Event()
+    install_shutdown_signals(stop_event)
+    engine = build_engine(settings.database_url.get_secret_value())
+    clients = build_enabled_clients(settings)
+    try:
+        sessions = build_session_factory(engine)
+        _run_event_message_loop(
+            lambda: dispatch_bot_event_messages(
+                sessions, settings=settings, clients=clients, limit=limit,
+            ),
+            stop_event=stop_event,
+            interval_seconds=interval_seconds,
+        )
+        return 0
+    finally:
+        close_clients(clients)
+        engine.dispose()
+
+
+def run_event_message_worker_from_env(limit: int, interval_seconds: float) -> None:
+    """Fresh child process for the development reloader."""
+    run_event_message_worker(Settings(), limit=limit, interval_seconds=interval_seconds)
+
+
+def run_event_message_worker_with_reload(limit: int, interval_seconds: float) -> int:
+    """Restart the local worker when application Python code changes."""
+    # Keep the production worker unchanged; only the local supervisor watches files.
+    if not 1 <= limit <= 100:
+        raise ValueError("limit_out_of_range")
+    if interval_seconds <= 0:
+        raise ValueError("interval_seconds_must_be_positive")
+    from watchfiles import PythonFilter, run_process
+
+    app_directory = Path(__file__).resolve().parents[1]
+    run_process(
+        app_directory,
+        target="app.bot.cli.run_event_message_worker_from_env",
+        target_type="function",
+        args=(limit, interval_seconds),
+        watch_filter=PythonFilter(),
+    )
+    return 0
+
+
+def run_event_message_status(settings: Settings) -> dict:
+    engine = build_engine(settings.database_url.get_secret_value())
+    try:
+        sessions = build_session_factory(engine)
+        with sessions() as session:
+            return event_message_queue_health(session)
+    finally:
+        engine.dispose()
+
+
+def run_sms_dispatch_once(settings: Settings, *, limit: int = 20) -> dict:
+    if not settings.kavenegar_enabled:
+        raise ValueError("Kavenegar is not enabled")
+    engine = build_engine(settings.database_url.get_secret_value())
+    try:
+        with KavenegarClient.from_settings(settings) as client:
+            return dispatch_sms_event_messages(
+                build_session_factory(engine), settings=settings, client=client, limit=limit,
+            )
+    finally:
+        engine.dispose()
+
+
+def run_sms_status_once(settings: Settings, *, limit: int = 20) -> dict:
+    if not settings.kavenegar_enabled:
+        raise ValueError("Kavenegar is not enabled")
+    engine = build_engine(settings.database_url.get_secret_value())
+    try:
+        with KavenegarClient.from_settings(settings) as client:
+            return reconcile_sms_statuses(
+                build_session_factory(engine), client=client, limit=limit,
+            )
     finally:
         engine.dispose()
 
@@ -92,6 +230,39 @@ def run_poll_telegram(settings: Settings) -> int:
         engine.dispose()
 
 
+def run_poll_bale(settings: Settings) -> int:
+    if not settings.bale_bot_enabled or settings.bale_bot_token is None:
+        print("Bale bot is not enabled in settings.", file=sys.stderr)
+        return 2
+    stop_event = threading.Event()
+    install_shutdown_signals(stop_event)
+    engine = build_engine(settings.database_url.get_secret_value())
+    clients = build_enabled_clients(settings)
+    try:
+        sessions = build_session_factory(engine)
+        bale_client = clients.get("bale")
+        if not isinstance(bale_client, BaleBotClient):
+            bale_client = BaleBotClient.from_settings(settings)
+            clients = {**clients, "bale": bale_client}
+        poller = TelegramPoller(
+            engine=engine,
+            session_factory=sessions,
+            client=bale_client,
+            outbox_clients=clients,
+            poll_timeout=settings.telegram_poll_timeout_seconds,
+            lock_key=BALE_POLLER_LOCK_KEY,
+            stop_event=stop_event,
+        )
+        poller.run()
+        return 0
+    except PollerAlreadyRunningError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    finally:
+        close_clients(clients)
+        engine.dispose()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.bot.cli")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -101,8 +272,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     dispatch_parser.add_argument("--limit", type=int, default=20)
 
+    event_dispatch_parser = subparsers.add_parser(
+        "dispatch-event-messages-once",
+        help="Dispatch confirmed Telegram/Bale event messages once, without automatic retry.",
+    )
+    event_dispatch_parser.add_argument("--limit", type=int, default=20)
+    event_worker_parser = subparsers.add_parser(
+        "work-event-messages",
+        help="Continuously dispatch confirmed Telegram/Bale event messages (no SMS).",
+    )
+    event_worker_parser.add_argument("--limit", type=int, default=20)
+    event_worker_parser.add_argument("--interval-seconds", type=float, default=3.0)
+    event_worker_parser.add_argument(
+        "--reload", action="store_true", help="Restart on Python changes (local development only)."
+    )
+    sms_dispatch_parser = subparsers.add_parser(
+        "dispatch-sms-once", help="Dispatch confirmed Kavenegar SMS messages once.",
+    )
+    sms_dispatch_parser.add_argument("--limit", type=int, default=20)
+    sms_status_parser = subparsers.add_parser(
+        "reconcile-sms-once", help="Poll Kavenegar delivery status without sending.",
+    )
+    sms_status_parser.add_argument("--limit", type=int, default=20)
+    subparsers.add_parser("event-message-status", help="Read event-message queue health counts.")
+
     subparsers.add_parser("cleanup", help="Clean up expired bot updates, conversations and outbox.")
     subparsers.add_parser("poll-telegram", help="Run Telegram long-polling loop (RB-15).")
+    subparsers.add_parser("poll-bale", help="Run Bale long-polling loop for local development.")
     subparsers.add_parser("set-bale-webhook", help="Register Bale webhook URL (RB-13/RB-14).")
     return parser
 
@@ -112,6 +308,30 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings()
     if args.command == "dispatch-once":
         result = run_dispatch_once(settings, limit=args.limit)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    if args.command == "dispatch-event-messages-once":
+        result = run_event_message_dispatch_once(settings, limit=args.limit)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    if args.command == "work-event-messages":
+        if args.reload:
+            return run_event_message_worker_with_reload(
+                limit=args.limit, interval_seconds=args.interval_seconds,
+            )
+        return run_event_message_worker(
+            settings, limit=args.limit, interval_seconds=args.interval_seconds,
+        )
+    if args.command == "event-message-status":
+        result = run_event_message_status(settings)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    if args.command == "dispatch-sms-once":
+        result = run_sms_dispatch_once(settings, limit=args.limit)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    if args.command == "reconcile-sms-once":
+        result = run_sms_status_once(settings, limit=args.limit)
         print(json.dumps(result, ensure_ascii=False))
         return 0
     if args.command == "cleanup":
@@ -124,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "poll-telegram":
         return run_poll_telegram(settings)
+    if args.command == "poll-bale":
+        return run_poll_bale(settings)
     print(f"Command '{args.command}' is not implemented yet.", file=sys.stderr)
     return 2
 

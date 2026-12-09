@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.bot import Platform
 from app.bot.clients.base import BotPlatformClient
+from app.bot.fsm import locked_conversation
 from app.bot.keyboards import main_menu_keyboard
 from app.bot.messages import format_welcome_message
 from app.repositories import auth as auth_repo
@@ -76,6 +77,15 @@ def send_home_menu(
     welcome = format_welcome_message(is_guest_linked=is_guest, is_staff_linked=is_staff)
     text = f"{prefix}\n\n{welcome}" if prefix and include_welcome else prefix or welcome
     markup = main_menu_keyboard(is_guest_linked=is_guest, is_staff_linked=is_staff)
+    if is_guest:
+        with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
+            continuation = h.payload.get("payment_return")
+            if continuation:
+                h.update_payload(payment_return=None)
+        if continuation:
+            markup["inline_keyboard"].insert(0, [{
+                "text": "💳 ادامهٔ پرداخت هشتی", "callback_data": continuation,
+            }])
     if with_welcome_photo and include_welcome and len(text) <= MAX_WELCOME_CAPTION_LENGTH:
         photo_bytes = _load_welcome_photo()
         if photo_bytes is not None:

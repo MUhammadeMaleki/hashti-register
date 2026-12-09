@@ -90,7 +90,7 @@ def active_for_attendance(session: Session, event_id: int) -> list[Registration]
             .where(
                 Registration.event_id == event_id,
                 Registration.status == "active",
-                Registration.attendance.in_(["present", "absent_forfeited"]),
+                Registration.attendance.in_(["pending", "present", "absent_forfeited"]),
             )
             .order_by(Registration.id)
             .with_for_update()

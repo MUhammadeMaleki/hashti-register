@@ -36,7 +36,7 @@ def test_real_postgresql_and_migration(postgres_engine):
         assert connection.execute(text("SELECT current_database()")).scalar_one().endswith("_test")
         assert connection.execute(text("SELECT version()")).scalar_one().startswith("PostgreSQL")
         assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "b7d2f4a91c30"
+            "b5f9d3e721a0"
         )
 
 

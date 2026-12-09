@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, Card, Field } from "@/components/ui";
 import { EventAttendanceTable } from "@/components/events/event-attendance-table";
+import { EventFinancialTable } from "@/components/events/event-financial-table";
 import { EventRegistrationManager } from "@/components/events/event-registration-manager";
 import { errorMessage } from "@/lib/api";
 import { eventsApi, type EventRecord, type Location, type Secretary } from "@/lib/events";
@@ -276,7 +277,11 @@ export function EventEditor({ eventId }: { eventId?: number }) {
       <h2>{eventId ? "ویرایش هشتی" : "یک هشتی تازه بسازیم"}</h2>
       <p className="muted">{eventId ? "اطلاعات و ظاهر این هشتی را از همین صفحه به‌روز کنید." :
         "شمارهٔ پیشنهادی قابل تغییر است؛ تکراری‌بودن هنگام ذخیره کنترل می‌شود."}</p></div>
-      <Link className="button secondary" href="/panel/events">بازگشت به هشتی‌ها</Link></div>
+      <div className={styles.heroActions}>
+        <Link className="button secondary" href="/panel/events">بازگشت به هشتی‌ها</Link>
+        {eventId && <Button type="button" className="danger-button" disabled={busy}
+          onClick={remove} title="فقط هشتی بدون سابقه قابل حذف است">حذف هشتی</Button>}
+      </div></div>
     {error && <p role="alert" className="alert error">{error}</p>}
     {notice && <p role="status" className="alert success">{notice}</p>}
     {event?.is_cancelled && <p className="alert error">این رویداد لغو شده است و ویرایش اطلاعات آن فعلاً بسته است.</p>}
@@ -385,8 +390,8 @@ export function EventEditor({ eventId }: { eventId?: number }) {
       onAdded={() => setAttendanceRefresh((value) => value + 1)} />}
     {eventId && <EventAttendanceTable eventId={eventId} cancelled={event?.is_cancelled ?? false}
       registrationOpen={event?.registration_status === "open"}
-      refresh={attendanceRefresh} />}
-    {eventId && <Card title="حذف هشتی بدون سابقه"><p className="muted">هشتی دارای ثبت‌نام یا پرداخت حذف نمی‌شود.</p>
-      <Button type="button" className="danger-button" disabled={busy} onClick={remove}>حذف هشتی</Button></Card>}
+      refresh={attendanceRefresh} onChanged={() => setAttendanceRefresh((value) => value + 1)} />}
+    {eventId && <EventFinancialTable eventId={eventId} cancelled={event?.is_cancelled ?? false}
+      refresh={attendanceRefresh} onChanged={() => setAttendanceRefresh((value) => value + 1)} />}
   </div>;
 }

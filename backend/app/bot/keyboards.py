@@ -31,8 +31,8 @@ def main_menu_keyboard(*, is_guest_linked: bool, is_staff_linked: bool) -> dict:
     if is_guest_linked:
         rows.append(
             [
-                {"text": "💳 ثبت رسید", "callback_data": "py:start"},
-                {"text": "👛 کیف پول و تسویه", "callback_data": "wl:menu"},
+                {"text": "💳 شارژ کیف پول", "callback_data": "py:topup"},
+                {"text": "👛 پرداخت هشتی‌ها", "callback_data": "wl:menu"},
             ]
         )
     else:
@@ -224,7 +224,10 @@ def wallet_registrations_keyboard(registrations: list[dict]) -> dict:
     return {"inline_keyboard": rows}
 
 
-def settle_confirm_keyboard(registration_id: int, nonce: str, *, payable_amount: int) -> dict:
+def settle_confirm_keyboard(
+    registration_id: int, nonce: str, *, payable_amount: int,
+    event_id: int | None = None,
+) -> dict:
     rows: list[list[dict]] = []
     if payable_amount > 0:
         rows.append(
@@ -235,6 +238,10 @@ def settle_confirm_keyboard(registration_id: int, nonce: str, *, payable_amount:
                 }
             ]
         )
+    if event_id is not None:
+        rows.append([{
+            "text": "🧾 ثبت رسید برای این هشتی", "callback_data": f"py:receipt:{event_id}",
+        }])
     rows.append([{"text": "🔙 بازگشت به وضعیت مالی", "callback_data": "wl:menu"}])
     return {"inline_keyboard": rows}
 

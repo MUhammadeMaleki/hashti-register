@@ -100,7 +100,15 @@ def lock_registration_wallet(
 def registration_finance(session: Session, registration_id: int) -> FinanceState:
     charges = finance_repo.active_charge_total(session, registration_id)
     discounts = finance_repo.discount_total(session, registration_id)
-    active_settlements = -finance_repo.net_settlements(session, registration_id)
+    net_settlements = finance_repo.net_settlements(session, registration_id)
+    return finance_state_from_totals(charges, discounts, net_settlements)
+
+
+def finance_state_from_totals(
+    charges: int, discounts: int, net_settlements: int
+) -> FinanceState:
+    """Use one invariant and debt formula for scalar and batched reads."""
+    active_settlements = -net_settlements
     debt = charges - discounts - active_settlements
     if active_settlements < 0 or discounts < 0 or debt < 0:
         raise FinanceError("finance_invariant_broken")

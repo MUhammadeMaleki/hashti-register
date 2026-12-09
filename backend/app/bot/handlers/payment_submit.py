@@ -1,5 +1,6 @@
 """Handlers for guest payment receipt submission via Telegram and Bale."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
@@ -129,7 +130,7 @@ def _format_payment_confirm(payload: dict) -> str:
     ev_label = (
         f"{format_event_label(int(payload['event_number']))}"
         f" — {persian_digits(str(payload['event_title']))}"
-    )
+    ) if payload.get("event_id") is not None else "شارژ مستقل کیف پول"
     lines = [
         "🧾 یه بار اطلاعات رسیدت رو چک کن:",
         f"• هشتی: {ev_label}",
@@ -173,6 +174,25 @@ def _handle_callback(
     platform = update.platform
     parts = data.split(":")
 
+    if data == "py:topup":
+        with session_factory() as session:
+            actor, error = _resolve_active_guest(
+                session, platform=platform, platform_user_id=user_id,
+            )
+            settings = get_public_settings(session)
+        answer_callback_safely(client, update.callback_query_id)
+        if actor is None:
+            send_home_menu(session_factory, client, platform=platform, chat_id=chat_id,
+                           user_id=user_id, prefix=ERROR_MESSAGES[error or "link_required"],
+                           include_welcome=False)
+            return True
+        with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
+            h.set_state(BotState.PAY_AMOUNT, {"event_id": None})
+        client.send_message(chat_id, format_card_payment_instructions(
+            card_number=settings.get("card_number"), card_holder=settings.get("account_holder"),
+        ), reply_markup=cancel_only_keyboard())
+        return True
+
     if data == "py:start":
         answer_callback_safely(client, update.callback_query_id)
         _start_payment_flow(
@@ -181,7 +201,7 @@ def _handle_callback(
         return True
 
     # Event selected: py:ev:{event_id}
-    if len(parts) == 3 and parts[1] == "ev":
+    if len(parts) == 3 and parts[1] in {"ev", "receipt"}:
         if not parts[2].isdecimal():
             answer_callback_safely(client, update.callback_query_id, ERROR_MESSAGES["stale_button"])
             return True
@@ -227,7 +247,7 @@ def _handle_callback(
 
         stale = False
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
-            if h.state != BotState.PAY_SELECT_EVENT:
+            if parts[1] == "ev" and h.state != BotState.PAY_SELECT_EVENT:
                 stale = True
             else:
                 h.set_state(
@@ -325,14 +345,14 @@ def _handle_callback(
                     h.reset_to_idle()
                 else:
                     payload = h.payload
-                    event_id = int(payload["event_id"])
+                    event_id = int(payload["event_id"]) if payload.get("event_id") else None
                     amount = int(payload["amount"])
                     tracking_code = payload.get("tracking_code")
                     submitted_amount = amount
                     submitted_event_label = (
                         f"{format_event_label(int(payload['event_number']))}"
                         f" — {persian_digits(str(payload['event_title']))}"
-                    )
+                    ) if event_id is not None else "شارژ مستقل کیف پول"
                     try:
                         with session_factory() as pay_session:
                             submit_from_bytes(
@@ -376,7 +396,10 @@ def _handle_callback(
             f"• هشتی: {submitted_event_label}\n"
             f"• مبلغ: {format_toman(submitted_amount)}\n"
             "• وضعیت: در انتظار بررسی ⏳\n"
-            "بعد از تأیید، مبلغ به کیف پولت اضافه می‌شه؛ تسویهٔ هشتی جداگانه انجام می‌شه."
+            + ("بعد از تأیید، تا سقف مبلغ رسید از بدهی همین هشتی کم می‌شه؛ "
+               "اضافه‌اش در کیف پولت می‌مونه."
+               if event_id is not None else
+               "بعد از تأیید، کیف پولت شارژ می‌شه؛ تسویهٔ هشتی‌ها با انتخاب خودته.")
         )
         send_home_menu(
             session_factory,
@@ -385,6 +408,7 @@ def _handle_callback(
             chat_id=chat_id,
             user_id=user_id,
             prefix=success_text,
+            include_welcome=False,
         )
         return True
 
@@ -401,15 +425,15 @@ def _handle_message(
         return False
 
     chat_id = update.chat_id
-    user_id = update.from_user_id
     platform = update.platform
     text = (update.text or "").strip()
 
+    if text == "/topup":
+        return _handle_callback(session_factory, replace(
+            update, kind="callback_query", callback_data="py:topup",
+        ), client)
     if text == "/pay":
-        _start_payment_flow(
-            session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
-        )
-        return True
+        return False
 
     with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
         state = h.state
