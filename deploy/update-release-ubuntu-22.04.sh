@@ -64,4 +64,12 @@ if ! systemctl is-active --quiet hashti-api.service ||
   echo 'Health check failed. Previous application release restored.' >&2
   exit 1
 fi
+if grep -Eq '^HASHTI_KAVENEGAR_ENABLED=true$' /etc/hashti/hashti.env; then
+  for unit in hashti-sms-dispatch.service hashti-sms-dispatch.timer \
+              hashti-sms-reconcile.service hashti-sms-reconcile.timer; do
+    install -m 0644 "$release/deploy/$unit" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  systemctl enable --now hashti-sms-dispatch.timer hashti-sms-reconcile.timer
+fi
 echo "Release ${HASHTI_RELEASE_ID} active; previous release: ${previous}"

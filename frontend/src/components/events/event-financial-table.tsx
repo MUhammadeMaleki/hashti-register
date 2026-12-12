@@ -9,7 +9,7 @@ import { EventOrders } from "@/components/events/event-orders";
 import { Button, Card } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import {
-  availableChannels, eventMessagesApi, kindLabel, statusLabel,
+  eventMessagesApi, kindLabel, statusLabel,
   type MessageOption,
 } from "@/lib/event-messages";
 import { formatToman, persianDigits } from "@/lib/format";
@@ -61,8 +61,7 @@ export function EventFinancialTable({ eventId, cancelled, refresh, onChanged }: 
   const ordersRow = rows.find((row) => row.id === ordersId);
   const financeRow = rows.find((row) => row.id === financeId);
   const historyRow = rows.find((row) => row.id === historyId);
-  const selectable = rows.filter((row) => options[row.id] &&
-    availableChannels(options[row.id]).length > 0);
+  const selectable = rows.filter((row) => Boolean(options[row.id]));
   const selectedRows = rows.filter((row) => selected[row.id] && options[row.id])
     .map((row) => ({ row, option: options[row.id] }));
 
@@ -130,10 +129,7 @@ export function EventFinancialTable({ eventId, cancelled, refresh, onChanged }: 
         <th className={styles.actionHeading}>امور مالی</th></tr></thead>
       <tbody>{rows.map((row) => <tr key={row.id}>
         <td><input type="checkbox" aria-label={`انتخاب ${row.first_name} ${row.last_name} برای پیام`}
-          checked={Boolean(selected[row.id])} disabled={cancelled || loading ||
-            !options[row.id] || availableChannels(options[row.id]).length === 0}
-          title={!options[row.id] || availableChannels(options[row.id]).length === 0
-            ? "بستر فعالی برای این نفر در دسترس نیست" : undefined}
+          checked={Boolean(selected[row.id])} disabled={cancelled || loading || !options[row.id]}
           onChange={() => toggleSelected(row)} /></td>
         <td className={styles.identityCell}>
           <Link className={`text-link ${styles.guestName}`} href={`/panel/guests/${row.guest_id}`}>

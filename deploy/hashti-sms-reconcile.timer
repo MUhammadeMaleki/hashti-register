@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile Hashti SMS delivery status regularly
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=hashti-sms-reconcile.service
+
+[Install]
+WantedBy=timers.target

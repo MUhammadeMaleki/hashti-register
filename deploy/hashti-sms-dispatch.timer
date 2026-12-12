@@ -1,0 +1,11 @@
+[Unit]
+Description=Dispatch confirmed Hashti SMS messages regularly
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=30s
+AccuracySec=5s
+Unit=hashti-sms-dispatch.service
+
+[Install]
+WantedBy=timers.target
