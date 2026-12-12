@@ -3,6 +3,6 @@ export function eventPaymentPath(eventId: number): string {
 }
 
 export function safeEventReturnPath(requested: string | null): string {
-  return requested && /^\/events\/\d+(?:\?payment=1)?$/.test(requested)
+  return requested && /^\/events\/\d+(?:\?payment=1|#registration)?$/.test(requested)
     ? requested : "/account";
 }

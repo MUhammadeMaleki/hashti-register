@@ -12,9 +12,9 @@ from test_management import ORIGIN, login, management_environment, write_headers
 from app.core.database import build_session_factory
 from app.main import create_app
 from app.models import Event, EventSecretary, Guest, GuestAccount, Registration, Wallet
-from app.schemas.registrations import Member
+from app.schemas.registrations import GroupBody, Member
 from app.seed import bootstrap_admin
-from app.services.registrations import register_one
+from app.services.registrations import register_one, register_public
 
 
 def counts(session) -> tuple[int, int, int, int]:
@@ -59,21 +59,16 @@ def test_group_partial_failure_account_reuse_and_cancelled_duplicate(
         session.add(event)
         session.flush()
         event_id = event.id
+    # Legacy partial-group semantics remain available to bot clients, not the web endpoint.
+    with factory() as session:
+        results = register_public(session, event_id, GroupBody(members=[
+            Member(first_name="مریم", last_name="الف", phone="۰۹۱۲۳۴۵۶۷۸۹"),
+            Member(first_name="نام", last_name="دوم", phone="+989123456789"),
+            Member(first_name="", last_name="نامعتبر", phone="09123456780"),
+            Member(first_name="رضا", last_name="درست", phone="٠٩١٢٣٤٥٦٧٧٧"),
+            Member(first_name="بی‌موبایل", last_name="نامعتبر", phone=""),
+        ]), source="telegram")["results"]
     with TestClient(create_app(settings), base_url=ORIGIN) as client:
-        response = client.post(f"/api/public/events/{event_id}/register",
-                               headers={"Origin": ORIGIN}, json={"members": [
-                                   {"first_name": "مریم", "last_name": "الف",
-                                    "phone": "۰۹۱۲۳۴۵۶۷۸۹"},
-                                   {"first_name": "نام", "last_name": "دوم",
-                                    "phone": "+989123456789"},
-                                   {"first_name": "", "last_name": "نامعتبر",
-                                    "phone": "09123456780"},
-                                   {"first_name": "رضا", "last_name": "درست",
-                                    "phone": "٠٩١٢٣٤٥٦٧٧٧"},
-                                   {"first_name": "بی‌موبایل", "last_name": "نامعتبر"},
-                               ]})
-        assert response.status_code == 200, response.text
-        results = response.json()["results"]
         assert [row["status"] for row in results] == [
             "created", "error", "error", "created", "error",
         ]
@@ -99,12 +94,11 @@ def test_group_partial_failure_account_reuse_and_cancelled_duplicate(
         with factory() as session, session.begin():
             registration = session.get(Registration, registration_id)
             registration.status = "cancelled"
-        duplicate = client.post(f"/api/public/events/{event_id}/register",
-                                headers={"Origin": ORIGIN}, json={"members": [
-                                    {"first_name": "مریم", "last_name": "الف",
-                                     "phone": "09123456789"},
-                                ]})
-        assert duplicate.json()["results"][0]["code"] == "already_registered"
+        with factory() as session:
+            duplicate = register_public(session, event_id, GroupBody(members=[Member(
+                first_name="مریم", last_name="الف", phone="09123456789",
+            )]), source="telegram")
+        assert duplicate["results"][0]["code"] == "already_registered"
         with factory() as session:
             assert counts(session) == (2, 2, 2, 1)
             assert session.get(Registration, registration_id).status == "cancelled"
@@ -121,17 +115,12 @@ def test_same_phone_concurrent_different_events_reuses_one_profile(
         session.add_all([first, second])
         session.flush()
         event_ids = [first.id, second.id]
-    app = create_app(settings)
-
     def submit(event_id):
-        with TestClient(app, base_url=ORIGIN) as client:
-            response = client.post(f"/api/public/events/{event_id}/register",
-                                   headers={"Origin": ORIGIN}, json={"members": [
-                                       {"first_name": "لیلا", "last_name": "مشترک",
-                                        "phone": "۰۹۱۲۳۴۵۶۷۸۹"},
-                                   ]})
-            assert response.status_code == 200, response.text
-            return response.json()["results"][0]["status"]
+        with factory() as session:
+            response = register_public(session, event_id, GroupBody(members=[Member(
+                first_name="لیلا", last_name="مشترک", phone="۰۹۱۲۳۴۵۶۷۸۹",
+            )]), source="telegram")
+            return response["results"][0]["status"]
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         assert list(executor.map(submit, event_ids)) == ["created", "created"]
@@ -217,7 +206,7 @@ def test_assigned_secretary_and_closed_cancelled_guards(
             assert secretary.post(admin_path, headers=write_headers(secretary),
                                   json=payload).status_code == 409
             assert secretary.post(public_path, headers={"Origin": ORIGIN},
-                                  json={"members": [payload]}).status_code == 409
+                                  json={"members": [payload]}).status_code == 403
             with factory() as session, session.begin():
                 event = session.get(Event, event_id)
                 event.registration_status = "open"
@@ -225,6 +214,6 @@ def test_assigned_secretary_and_closed_cancelled_guards(
             assert secretary.post(admin_path, headers=write_headers(secretary),
                                   json=payload).status_code == 409
             assert secretary.post(public_path, headers={"Origin": ORIGIN},
-                                  json={"members": [payload]}).status_code == 404
+                                  json={"members": [payload]}).status_code == 403
         with factory() as session:
             assert counts(session) == (1, 1, 1, 0)

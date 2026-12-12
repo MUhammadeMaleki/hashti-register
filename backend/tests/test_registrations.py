@@ -7,7 +7,9 @@ from test_management import ORIGIN, login, management_environment, write_headers
 from app.core.database import build_session_factory
 from app.main import create_app
 from app.models import Event, EventCharge, Guest, GuestAccount, Registration, Wallet
+from app.schemas.registrations import GroupBody, Member
 from app.seed import bootstrap_admin
+from app.services.registrations import register_public
 
 
 def test_public_group_and_admin_registration(management_environment):  # noqa: F811
@@ -29,9 +31,11 @@ def test_public_group_and_admin_registration(management_environment):  # noqa: F
             {"first_name": "غلط", "last_name": "شماره", "phone": "123"},
         ]}
         assert client.post(path, json=group).status_code == 403
-        response = client.post(path, headers={"Origin": ORIGIN}, json=group)
-        assert response.status_code == 200, response.text
-        results = response.json()["results"]
+        assert client.post(path, headers={"Origin": ORIGIN}, json=group).status_code == 403
+        with factory() as session:
+            results = register_public(session, event_id, GroupBody(members=[
+                Member(**member) for member in group["members"]
+            ]), source="telegram")["results"]
         assert [item["status"] for item in results] == ["created", "created", "error"]
         assert results[2]["code"] == "invalid_phone"
         with factory() as session:
@@ -44,16 +48,17 @@ def test_public_group_and_admin_registration(management_environment):  # noqa: F
             registrations = session.scalars(select(Registration).order_by(Registration.id)).all()
             assert len(registrations) == 2
             assert all(row.status == "active" and row.attendance == "pending"
-                       and row.source == "public" for row in registrations)
+                       and row.source == "telegram" for row in registrations)
             first_id = guests[0].id
-        repeated = client.post(path, headers={"Origin": ORIGIN}, json={"members": [
-            {"first_name": "نام دیگر", "last_name": "الف", "phone": "+989123456789"},
-        ]})
-        assert repeated.json()["results"][0]["code"] == "already_registered"
+        with factory() as session:
+            repeated = register_public(session, event_id, GroupBody(members=[Member(
+                first_name="نام دیگر", last_name="الف", phone="+989123456789",
+            )]), source="telegram")
+        assert repeated["results"][0]["code"] == "already_registered"
         with factory() as session, session.begin():
             event = session.get(Event, event_id)
             event.registration_status = "closed"
-        assert client.post(path, headers={"Origin": ORIGIN}, json=group).status_code == 409
+        assert client.post(path, headers={"Origin": ORIGIN}, json=group).status_code == 403
         denied = client.post(f"/api/admin/events/{event_id}/registrations",
                              headers=write_headers(client), json={"guest_id": first_id})
         assert denied.status_code == 409
@@ -61,7 +66,7 @@ def test_public_group_and_admin_registration(management_environment):  # noqa: F
             event = session.get(Event, event_id)
             event.registration_status = "open"
             event.is_cancelled = True
-        assert client.post(path, headers={"Origin": ORIGIN}, json=group).status_code == 404
+        assert client.post(path, headers={"Origin": ORIGIN}, json=group).status_code == 403
         denied = client.post(f"/api/admin/events/{event_id}/registrations",
                              headers=write_headers(client), json={"guest_id": first_id})
         assert denied.status_code == 409
@@ -109,15 +114,14 @@ def test_concurrent_registration_stays_unique(management_environment):  # noqa: 
         session.add(event)
         session.flush()
         event_id = event.id
-    app = create_app(settings)
     member = {"first_name": "لیلا", "last_name": "آزمون", "phone": "۰۹۱۲۳۴۵۶۷۸۹"}
 
     def submit():
-        with TestClient(app, base_url=ORIGIN) as client:
-            response = client.post(f"/api/public/events/{event_id}/register",
-                                   headers={"Origin": ORIGIN}, json={"members": [member]})
-            assert response.status_code == 200, response.text
-            return response.json()["results"][0]
+        with factory() as session:
+            response = register_public(
+                session, event_id, GroupBody(members=[Member(**member)]), source="telegram",
+            )
+            return response["results"][0]
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(lambda _: submit(), range(2)))

@@ -8,10 +8,15 @@ export function useSession() {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    auth.session().then((value) => { if (active) setSession(value); })
-      .catch(() => { if (active) setSession(null); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    const refresh = () => {
+      setLoading(true);
+      auth.session().then((value) => { if (active) setSession(value); })
+        .catch(() => { if (active) setSession(null); })
+        .finally(() => { if (active) setLoading(false); });
+    };
+    refresh();
+    window.addEventListener("hashti:session-changed", refresh);
+    return () => { active = false; window.removeEventListener("hashti:session-changed", refresh); };
   }, []);
   return { session, loading };
 }

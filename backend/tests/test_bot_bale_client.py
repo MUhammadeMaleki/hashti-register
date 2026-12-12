@@ -216,7 +216,9 @@ def test_bale_client_download_octet_stream_size_limits_errors_and_settings_facto
         assert "[REDACTED]" in timeout_err.value.message
 
     settings = Settings(
+        _env_file=None,
         database_url=SecretStr("postgresql+psycopg://u:p@127.0.0.1:55432/hashti_dev"),
+        telegram_bot_enabled=False,
         bale_bot_enabled=True,
         bale_bot_token=SecretStr(FAKE_BALE_TOKEN),
         bale_bot_username="hashti_bale",

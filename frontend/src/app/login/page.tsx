@@ -1,3 +1,3 @@
-import { AuthForms } from "@/components/auth-forms";
+import { OtpAuthForms } from "@/components/otp-auth-forms";
 
-export default function LoginPage() { return <AuthForms />; }
+export default function LoginPage() { return <OtpAuthForms />; }

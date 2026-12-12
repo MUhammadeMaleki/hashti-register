@@ -1,5 +1,7 @@
 """H24: one complete daily workflow through the public and admin APIs."""
 
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from test_events import event_body, secretary
@@ -41,14 +43,13 @@ def test_full_event_to_cancellation_journey(management_environment):  # noqa: F8
         event_id = created.json()["id"]
         assert visitor.get("/api/public/events?period=upcoming").json()["total"] == 1
 
+        guest(visitor, "09120001501")
         registered = visitor.post(f"/api/public/events/{event_id}/register",
-                                  headers={"Origin": ORIGIN}, json={"members": [{
-                                      "first_name": "مینا", "last_name": "نمونه",
-                                      "phone": "09120001501",
-                                  }]})
+                                  headers=write_headers(visitor), json={
+                                      "request_id": str(uuid4()), "companions": [],
+                                  })
         assert registered.status_code == 200, registered.text
-        assert registered.json()["results"][0]["status"] == "created"
-        guest(visitor, "09120001501")  # Existing contact gains a login, not a second profile.
+        assert registered.json()["self"]["status"] == "created"
         listing = admin.get(f"/api/admin/events/{event_id}/registrations").json()
         registration_id = listing["items"][0]["id"]
         guest_id = listing["items"][0]["guest_id"]

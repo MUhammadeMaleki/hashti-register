@@ -302,7 +302,7 @@ def test_wallet_ownership_staff_only_blocked_inactive_guest_and_cancelled_event(
     assert staff_bot.cb("wl:menu") == UpdateResult.PROCESSED
     assert ERROR_MESSAGES["link_required"] in client.messages[-1]["text"]
     assert staff_bot.cb(f"st:show:{reg_a_id}") == UpdateResult.PROCESSED
-    assert ERROR_MESSAGES["link_required"] in client.messages[-1]["text"]
+    assert "حساب کاربریت تو ربات رو به سایت هشتی متصل کنی" in client.messages[-1]["text"]
 
     # 2) Guest B cannot inspect or settle Guest A's registration!
     assert guest_b_bot.cb(f"st:show:{reg_a_id}") == UpdateResult.PROCESSED

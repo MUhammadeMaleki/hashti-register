@@ -242,7 +242,7 @@ def test_full_migration_chain_succeeds_in_empty_isolated_schema(postgres_engine)
             command.upgrade(configuration, "head")
             assert connection.execute(
                 text("SELECT version_num FROM alembic_version")
-            ).scalar_one() == "b5f9d3e721a0"
+            ).scalar_one() == "e29d8c4a0f61"
             assert {
                 "events",
                 "event_message_batches",

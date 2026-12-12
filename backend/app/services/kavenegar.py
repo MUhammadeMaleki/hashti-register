@@ -30,27 +30,47 @@ class SmsResult:
 
 class KavenegarClient:
     def __init__(
-        self, *, api_key: str, sender: str | None = None,
+        self,
+        *,
+        api_key: str,
+        sender: str | None = None,
         transport: httpx.BaseTransport | None = None,
     ):
         if not api_key:
             raise ValueError("kavenegar_api_key_required")
-        self._api_root = f"{API_ORIGIN}/v1/{quote(api_key, safe='')}/sms"
+        self._api_root = f"{API_ORIGIN}/v1/{quote(api_key, safe='')}"
         self._sender = sender
         self._client = httpx.Client(
-            transport=transport, timeout=API_TIMEOUT, follow_redirects=False,
+            transport=transport,
+            timeout=API_TIMEOUT,
+            follow_redirects=False,
         )
 
     @classmethod
     def from_settings(
-        cls, settings: Settings, *, transport: httpx.BaseTransport | None = None,
+        cls,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
     ) -> "KavenegarClient":
         if not settings.kavenegar_enabled or settings.kavenegar_api_key is None:
             raise ValueError("kavenegar_not_configured")
         return cls(
             api_key=settings.kavenegar_api_key.get_secret_value(),
-            sender=settings.kavenegar_sender, transport=transport,
+            sender=settings.kavenegar_sender,
+            transport=transport,
         )
+
+    @classmethod
+    def from_otp_settings(
+        cls,
+        settings: Settings,
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> "KavenegarClient":
+        if not settings.otp_enabled or settings.kavenegar_api_key is None:
+            raise ValueError("otp_not_configured")
+        return cls(api_key=settings.kavenegar_api_key.get_secret_value(), transport=transport)
 
     def close(self) -> None:
         self._client.close()
@@ -61,9 +81,9 @@ class KavenegarClient:
     def __exit__(self, exc_type, exc_value, traceback) -> None:
         self.close()
 
-    def _request(self, method: str, data: dict[str, str]) -> list[dict]:
+    def _request(self, method: str, data: dict[str, str], *, action: str = "sms") -> list[dict]:
         try:
-            response = self._client.post(f"{self._api_root}/{method}.json", data=data)
+            response = self._client.post(f"{self._api_root}/{action}/{method}.json", data=data)
         except httpx.HTTPError:
             raise KavenegarError("sms_network_unknown", uncertain=True) from None
         try:
@@ -114,8 +134,33 @@ class KavenegarClient:
             raise KavenegarError("sms_missing_message_id", uncertain=True)
         return SmsResult(message_id=message_id, provider_status=self._status(entry.get("status")))
 
+    def send_otp(self, *, receptor: str, token: str, template: str) -> SmsResult:
+        if (
+            not re.fullmatch(r"09[0-9]{9}", receptor)
+            or not re.fullmatch(r"[0-9]{6}", token)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", template)
+        ):
+            raise ValueError("invalid_otp_request")
+        entry = self._request(
+            "lookup",
+            {
+                "receptor": receptor,
+                "template": template,
+                "token": token,
+                "type": "sms",
+            },
+            action="verify",
+        )[0]
+        message_id = self._message_id(entry.get("messageid"))
+        if message_id is None:
+            raise KavenegarError("otp_missing_message_id", uncertain=True)
+        return SmsResult(message_id=message_id, provider_status=self._status(entry.get("status")))
+
     def get_status(
-        self, *, message_id: str | None = None, local_id: int | None = None,
+        self,
+        *,
+        message_id: str | None = None,
+        local_id: int | None = None,
     ) -> SmsResult:
         if (message_id is None) == (local_id is None):
             raise ValueError("exactly_one_sms_identifier_required")

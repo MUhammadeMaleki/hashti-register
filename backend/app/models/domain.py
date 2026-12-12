@@ -93,7 +93,8 @@ class GuestAccount(Timestamped, Base):
         BigInteger, ForeignKey("guests.id", ondelete="RESTRICT"), nullable=False
     )
     phone: Mapped[str] = mapped_column(String(11), nullable=False)
-    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     must_change_password: Mapped[bool] = mapped_column(
         Boolean, server_default=text("false"), nullable=False
     )
@@ -179,17 +180,19 @@ class Location(Timestamped, Base):
 class Event(Timestamped, Base):
     __tablename__ = "events"
     __table_args__ = (
-        Index("uq_events_active_event_number", "event_number", unique=True,
-              postgresql_where=text("number_released = false")),
+        Index(
+            "uq_events_active_event_number",
+            "event_number",
+            unique=True,
+            postgresql_where=text("number_released = false"),
+        ),
         CheckConstraint("event_number > 0", name="event_number_positive"),
         CheckConstraint("entry_fee >= 0", name="entry_fee_nonnegative"),
         CheckConstraint("capacity IS NULL OR capacity >= 0", name="capacity_nonnegative"),
         CheckConstraint(
             "location_mode IN ('exact', 'approximate', 'tba')", name="location_mode_valid"
         ),
-        CheckConstraint(
-            "time_mode IN ('exact', 'approximate', 'tba')", name="time_mode_valid"
-        ),
+        CheckConstraint("time_mode IN ('exact', 'approximate', 'tba')", name="time_mode_valid"),
         CheckConstraint(
             "registration_status IN ('open', 'closed')", name="registration_status_valid"
         ),
@@ -210,9 +213,7 @@ class Event(Timestamped, Base):
     event_date: Mapped[date | None] = mapped_column(Date)
     start_time: Mapped[time | None] = mapped_column(Time)
     time_text: Mapped[str | None] = mapped_column(String(200))
-    time_mode: Mapped[str] = mapped_column(
-        String(20), server_default=text("'tba'"), nullable=False
-    )
+    time_mode: Mapped[str] = mapped_column(String(20), server_default=text("'tba'"), nullable=False)
     location_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("locations.id", ondelete="RESTRICT")
     )
@@ -251,9 +252,7 @@ class Registration(Timestamped, Base):
             "attendance IN ('pending', 'present', 'absent_kept', 'absent_forfeited')",
             name="attendance_valid",
         ),
-        CheckConstraint(
-            "source IN ('public', 'admin', 'telegram', 'bale')", name="source_valid"
-        ),
+        CheckConstraint("source IN ('public', 'admin', 'telegram', 'bale')", name="source_valid"),
         Index("ix_registrations_event_status", "event_id", "status"),
         Index("ix_registrations_guest_status", "guest_id", "status"),
         Index("ix_registrations_event_attendance", "event_id", "attendance"),

@@ -2,9 +2,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_db, require_browser_origin
+from app.api.dependencies import get_db, require_browser_origin, require_csrf, require_guest_context
 from app.bot.dispatcher import schedule_outbox_dispatch
-from app.schemas.registrations import GroupBody
+from app.schemas.registrations import WebRegistrationBody
+from app.services.actor import GuestActorContext
 from app.services.public import (
     get_public_event,
     get_public_poster,
@@ -12,7 +13,7 @@ from app.services.public import (
     list_public_events,
     public_stats,
 )
-from app.services.registrations import register_public
+from app.services.registrations import register_web
 
 router = APIRouter(prefix="/api/public", tags=["public"])
 registration_router = APIRouter(prefix="/api/public", tags=["registrations"])
@@ -53,15 +54,17 @@ def public_settings(session: Session = Depends(get_db)) -> dict:
 
 
 @registration_router.post(
-    "/events/{event_id}/register", dependencies=[Depends(require_browser_origin)]
+    "/events/{event_id}/register",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
 )
 def register(
     event_id: int,
-    body: GroupBody,
+    body: WebRegistrationBody,
     request: Request,
     background_tasks: BackgroundTasks,
     session: Session = Depends(get_db),
+    context: GuestActorContext = Depends(require_guest_context),
 ) -> dict:
-    result = register_public(session, event_id, body)
+    result = register_web(session, event_id, body, context)
     schedule_outbox_dispatch(background_tasks, request)
     return result

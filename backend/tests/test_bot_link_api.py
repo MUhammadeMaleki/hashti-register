@@ -24,6 +24,8 @@ def with_bot_usernames(settings):
         update={
             "telegram_bot_username": "hashti_tg_bot",
             "bale_bot_username": "hashti_bale_bot",
+            "telegram_bot_enabled": False,
+            "bale_bot_enabled": False,
         }
     )
 

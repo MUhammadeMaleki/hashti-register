@@ -18,6 +18,7 @@ from app.models import (
     User,
     Wallet,
     WalletTransaction,
+    WebRegistrationBatch,
 )
 
 
@@ -208,15 +209,16 @@ def gender_options(session: Session) -> list[str]:
 def guest_has_history(session: Session, guest_id: int, wallet: Wallet | None) -> bool:
     return bool(
         has_account(session, guest_id)
+        or session.scalar(
+            select(WebRegistrationBatch.id).where(WebRegistrationBatch.guest_id == guest_id)
+        )
         or session.scalar(select(Registration.id).where(Registration.guest_id == guest_id))
         or session.scalar(
             select(PaymentSubmission.id).where(PaymentSubmission.guest_id == guest_id)
         )
         or session.scalar(select(GuestNote.id).where(GuestNote.guest_id == guest_id))
         or session.scalar(select(BotLink.id).where(BotLink.guest_id == guest_id).limit(1))
-        or session.scalar(
-            select(BotLinkToken.id).where(BotLinkToken.guest_id == guest_id).limit(1)
-        )
+        or session.scalar(select(BotLinkToken.id).where(BotLinkToken.guest_id == guest_id).limit(1))
         or (
             wallet
             and (

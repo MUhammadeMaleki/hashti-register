@@ -29,6 +29,8 @@ from app.models.domain import (
     WalletTransaction,
 )
 from app.models.messaging import EventMessageAttempt, EventMessageBatch, EventMessageDelivery
+from app.models.otp import AuthOtpChallenge, AuthOtpGrant, AuthOtpRateBucket
+from app.models.web_registration import WebRegistrationBatch, WebRegistrationMember
 
 __all__ = [
     "AuditLog",
@@ -38,6 +40,9 @@ __all__ = [
     "BotOutbox",
     "BotProcessedUpdate",
     "AuthSession",
+    "AuthOtpChallenge",
+    "AuthOtpGrant",
+    "AuthOtpRateBucket",
     "Event",
     "EventMessageAttempt",
     "EventMessageBatch",
@@ -58,4 +63,6 @@ __all__ = [
     "User",
     "Wallet",
     "WalletTransaction",
+    "WebRegistrationBatch",
+    "WebRegistrationMember",
 ]

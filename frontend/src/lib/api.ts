@@ -6,19 +6,31 @@ export type SessionInfo = {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) {
+  constructor(public status: number, public code: string,
+    public detail?: Record<string, unknown>) {
     super(code);
   }
 }
 
 const messages: Record<string, string> = {
   invalid_credentials: "نام کاربری یا رمز عبور درست نیست.",
+  otp_unavailable: "ارسال کد فعلاً در دسترس نیست. کمی بعد دوباره تلاش کن.",
+  otp_rate_limited: "درخواست کد بیش از حد مجاز بوده است. کمی بعد دوباره تلاش کن.",
+  otp_browser_required: "نشست کد تأیید پیدا نشد. دوباره درخواست کد بده.",
+  invalid_otp: "کد تأیید درست نیست، منقضی شده یا قبلاً استفاده شده است.",
+  invalid_otp_grant: "مهلت تکمیل این مرحله تمام شده است. دوباره کد بگیر.",
+  account_unavailable: "این حساب فعلاً در دسترس نیست. با دبیر هشتی تماس بگیر.",
+  profile_required: "نام و نام خانوادگی را کامل وارد کن.",
+  account_conflict: "حساب در همین لحظه تغییر کرده است. دوباره تلاش کن.",
+  otp_required: "برای ساخت حساب، ابتدا شمارهٔ موبایل را با کد پیامکی تأیید کن.",
   invalid_session: "نشست شما پایان یافته است. دوباره وارد شوید.",
   account_locked: "حساب موقتاً قفل شده است. کمی بعد دوباره تلاش کنید.",
   account_inactive: "این حساب غیرفعال است.",
   account_exists: "برای این شماره قبلاً حساب ساخته شده است.",
   username_exists: "این نام کاربری قبلاً ثبت شده است.",
   invalid_registration: "اطلاعات ثبت‌نام را بررسی کنید.",
+  duplicate_member: "شمارهٔ موبایل شما یا یکی از همراهان تکراری است.",
+  request_id_reused: "اطلاعات ثبت‌نام تغییر کرده است. دوباره تلاش کنید.",
   invalid_password: "رمز عبور پذیرفته نشد.",
   weak_password: "رمز عبور باید دست‌کم ۱۲ نویسه باشد.",
   password_too_short: "رمز عبور باید دست‌کم ۱۲ نویسه باشد.",
@@ -142,15 +154,36 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
   }
   const body = await readJson(response);
   if (!response.ok) {
-    const code = body && typeof body === "object" && "detail" in body &&
-      typeof body.detail === "string" ? body.detail : "request_failed";
-    throw new ApiError(response.status, code);
+    const detail = body && typeof body === "object" && "detail" in body ? body.detail : null;
+    const code = typeof detail === "string" ? detail :
+      detail && typeof detail === "object" && "code" in detail && typeof detail.code === "string"
+        ? detail.code : "request_failed";
+    throw new ApiError(response.status, code,
+      detail && typeof detail === "object" ? detail as Record<string, unknown> : undefined);
   }
   return body as T;
 }
 
 export const auth = {
   session: () => api<SessionInfo>("/auth/session"),
+  otpAvailability: () => api<{ enabled: boolean }>("/auth/guest/otp/availability"),
+  otpRequest: (phone: string, purpose: "access" | "password_reset" | "set_password") =>
+    api<{ challenge_id: string; expires_in: number; retry_after: number }>(
+      "/auth/guest/otp/request", { method: "POST", body: JSON.stringify({ phone, purpose }) }),
+  otpVerify: (challenge_id: string, phone: string,
+    purpose: "access" | "password_reset" | "set_password", code: string) =>
+    api<{ status: "authenticated" | "complete_profile" | "complete_account" | "set_password";
+      must_change_password: boolean }>("/auth/guest/otp/verify", {
+        method: "POST", body: JSON.stringify({ challenge_id, phone, purpose, code }),
+      }),
+  otpComplete: (first_name?: string, last_name?: string, password?: string) =>
+    api<{ status: "authenticated"; guest_id: number }>("/auth/guest/account/complete", {
+      method: "POST", body: JSON.stringify({ first_name, last_name, password }),
+    }),
+  otpResetPassword: (new_password: string) =>
+    api<{ status: "password_changed" }>("/auth/guest/password/reset", {
+      method: "POST", body: JSON.stringify({ new_password }),
+    }),
   adminLogin: (username: string, password: string) =>
     api<{ actor_type: "user" }>("/auth/admin/login", {
       method: "POST", body: JSON.stringify({ username, password }),

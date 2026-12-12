@@ -133,6 +133,13 @@ def _create_session(
     )
 
 
+def create_guest_session(
+    session: Session, *, account: GuestAccount, settings: Settings
+) -> AuthTokens:
+    account.last_login_at = datetime.now(UTC)
+    return _create_session(session, actor_type="guest", actor_id=account.id, settings=settings)
+
+
 def login(
     session: Session,
     *,
@@ -173,7 +180,9 @@ def login(
             and account.temp_password_expires_at <= now
         ):
             failed = True
-        elif not verify_password(account.password_hash, password, settings):
+        elif not account.password_hash or not verify_password(
+            account.password_hash, password, settings
+        ):
             account.failed_login_count += 1
             if account.failed_login_count >= settings.login_max_failures:
                 account.locked_until = now + timedelta(minutes=settings.login_lock_minutes)

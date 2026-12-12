@@ -15,6 +15,8 @@ test("payment link returns to the same event while rejecting other redirects", (
   assert.equal(eventPaymentPath(12), "/events/12?payment=1");
   assert.equal(safeEventReturnPath("/events/12?payment=1"), "/events/12?payment=1");
   assert.equal(safeEventReturnPath("/events/12"), "/events/12");
+  assert.equal(safeEventReturnPath("/events/12#registration"), "/events/12#registration");
+  assert.equal(safeEventReturnPath("/events/12#registration?next=evil"), "/account");
   assert.equal(safeEventReturnPath("https://evil.example"), "/account");
   assert.equal(safeEventReturnPath("/events/12?payment=1&next=evil"), "/account");
 });

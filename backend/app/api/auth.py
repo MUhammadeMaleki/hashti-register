@@ -40,6 +40,8 @@ def guest_register(
     session: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict:
+    if settings.otp_enabled:
+        raise HTTPException(status_code=403, detail="otp_required")
     try:
         guest_id, account_id = register_guest(
             session,

@@ -1,17 +1,30 @@
 """Atomic registration and entry charges, without automatic wallet withdrawals."""
 
+import hashlib
+import json
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, Event, EventCharge, Guest, Registration, Wallet
+from app.models import (
+    AuditLog,
+    Event,
+    EventCharge,
+    Guest,
+    Registration,
+    Wallet,
+    WebRegistrationBatch,
+    WebRegistrationMember,
+)
 from app.repositories import events as events_repo
 from app.repositories import guests as guests_repo
 from app.repositories import registrations as registrations_repo
-from app.schemas.registrations import AdminRegistration, GroupBody, Member
+from app.schemas.registrations import AdminRegistration, GroupBody, Member, WebRegistrationBody
+from app.services.actor import GuestActorContext
 from app.services.auth import Actor
 from app.services.bot_notifications import queue_registration_batch
 from app.services.guests import normalize_phone
@@ -19,9 +32,7 @@ from app.services.guests import normalize_phone
 RegistrationSource = Literal["public", "admin", "telegram", "bale"]
 
 
-def _locked_event(
-    session: Session, event_id: int, source: RegistrationSource
-) -> Event:
+def _locked_event(session: Session, event_id: int, source: RegistrationSource) -> Event:
     event = events_repo.event_for_update(session, event_id)
     if event is None or (source != "admin" and (event.is_cancelled or event.is_historical_import)):
         raise HTTPException(status_code=404, detail="event_not_found")
@@ -83,8 +94,11 @@ def _create_registration(
     entry = None
     if event.entry_fee > 0:
         entry = EventCharge(
-            registration_id=registration.id, type="entry", description="ورودی هشتی",
-            amount=event.entry_fee, created_by=actor.id if actor else None,
+            registration_id=registration.id,
+            type="entry",
+            description="ورودی هشتی",
+            amount=event.entry_fee,
+            created_by=actor.id if actor else None,
         )
         session.add(entry)
         session.flush()
@@ -211,6 +225,148 @@ def register_public(
                 members=created_members,
             )
     return {"results": results}
+
+
+def register_web(
+    session: Session, event_id: int, body: WebRegistrationBody, context: GuestActorContext
+) -> dict:
+    """All-or-nothing web registration; self identity always comes from the session."""
+    if context.channel != "web" or context.guest_account_id is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    self_guest = guests_repo.get_guest(session, context.owner_guest_id)
+    if self_guest is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    normalized = []
+    seen = {self_guest.phone}
+    for index, member in enumerate(body.companions):
+        if (
+            not member.first_name.strip()
+            or not member.last_name.strip()
+            or len(member.first_name.strip()) > 100
+            or len(member.last_name.strip()) > 100
+        ):
+            raise HTTPException(
+                status_code=422, detail={"code": "invalid_registration", "index": index}
+            )
+        try:
+            phone = normalize_phone(member.phone)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail={"code": "invalid_phone", "index": index}
+            ) from None
+        if phone in seen:
+            raise HTTPException(
+                status_code=422, detail={"code": "duplicate_member", "index": index}
+            )
+        seen.add(phone)
+        normalized.append(
+            Member(
+                first_name=member.first_name.strip(),
+                last_name=member.last_name.strip(),
+                phone=phone,
+            )
+        )
+    payload = {
+        "self_guest_id": self_guest.id,
+        "companions": [member.model_dump() for member in normalized],
+    }
+    request_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+    session.rollback()
+    with session.begin():
+        # Serialize all web attempts for one event, including identical request IDs.
+        event = session.scalar(select(Event).where(Event.id == event_id).with_for_update())
+        if event is None or event.is_historical_import:
+            raise HTTPException(status_code=404, detail="event_not_found")
+        batch = session.scalar(
+            select(WebRegistrationBatch).where(
+                WebRegistrationBatch.event_id == event_id,
+                WebRegistrationBatch.account_id == context.guest_account_id,
+                WebRegistrationBatch.request_id == body.request_id,
+            )
+        )
+        if batch is not None:
+            if batch.request_hash != request_hash:
+                raise HTTPException(status_code=409, detail="request_id_reused")
+            return batch.result_json
+        if event.is_cancelled:
+            raise HTTPException(status_code=409, detail="event_cancelled")
+        if event.registration_status != "open":
+            raise HTTPException(status_code=409, detail="registration_closed")
+        # Event locks do not protect a newly created companion shared by two events.
+        # Acquire phone locks in a stable order before looking up or creating guests.
+        for phone in sorted(member.phone for member in normalized):
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:phone, 0))"),
+                {"phone": phone},
+            )
+        guests = [session.get(Guest, context.owner_guest_id)]
+        guests.extend(guests_repo.guest_by_phone(session, member.phone) for member in normalized)
+        existing = [
+            registrations_repo.registration_by_event_guest(session, event_id, guest.id)
+            if guest
+            else None
+            for guest in guests
+        ]
+        for index, registration in enumerate(existing):
+            if registration is not None and registration.status == "cancelled":
+                raise HTTPException(
+                    status_code=409, detail={"code": "registration_cancelled", "index": index - 1}
+                )
+        results = []
+        created_members = []
+        for member, guest, registration in zip([None, *normalized], guests, existing, strict=True):
+            if registration is not None:
+                result = {"status": "already_registered", "registration_id": registration.id}
+            else:
+                created = _create_registration(
+                    session,
+                    event,
+                    member=member,
+                    guest_id=guest.id if guest else None,
+                    actor=None,
+                    source="public",
+                )
+                created_members.append(created)
+                result = {"status": "created", "registration_id": created["registration_id"]}
+                guest = session.get(Guest, created["guest_id"])
+            results.append((guest.id, result))
+        response = {
+            "self": results[0][1],
+            "companions": [
+                {"index": index, **result} for index, (_, result) in enumerate(results[1:])
+            ],
+        }
+        batch = WebRegistrationBatch(
+            event_id=event_id,
+            account_id=context.guest_account_id,
+            guest_id=context.owner_guest_id,
+            request_id=body.request_id,
+            request_hash=request_hash,
+            result_json=response,
+        )
+        session.add(batch)
+        session.flush()
+        for index, (guest_id, result) in enumerate(results):
+            session.add(
+                WebRegistrationMember(
+                    batch_id=batch.id,
+                    member_index=index,
+                    guest_id=guest_id,
+                    registration_id=result["registration_id"],
+                    status=result["status"],
+                )
+            )
+        if created_members:
+            queue_registration_batch(
+                session,
+                event=event,
+                batch_id=f"web:{batch.id}",
+                source="public",
+                members=created_members,
+            )
+    return response
 
 
 def register_admin(session: Session, event_id: int, body: AdminRegistration, actor: Actor) -> dict:

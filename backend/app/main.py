@@ -22,6 +22,7 @@ from app.api.bot_webhooks import install_webhook_log_filter
 from app.api.bot_webhooks import router as bot_webhooks_router
 from app.api.health import router
 from app.api.me import router as me_router
+from app.api.otp_auth import router as otp_auth_router
 from app.api.public import registration_router as registration_public_router
 from app.api.public import router as public_router
 from app.core.config import Settings
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(title="Hashti API", version="0.1.0", lifespan=lifespan)
     application.include_router(router, prefix="/api")
     application.include_router(auth_router)
+    application.include_router(otp_auth_router)
     application.include_router(bot_webhooks_router)
     application.include_router(admin_router)
     application.include_router(management_router)

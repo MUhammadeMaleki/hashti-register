@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     kavenegar_enabled: bool = False
     kavenegar_api_key: SecretStr | None = None
     kavenegar_sender: str | None = None
+    otp_enabled: bool = False
+    otp_secret: SecretStr | None = None
+    kavenegar_otp_template: str | None = None
 
     @field_validator("database_url", "test_database_url")
     @classmethod
@@ -53,7 +56,12 @@ class Settings(BaseSettings):
                 raise ValueError("A postgresql+psycopg URL with a database name is required")
         return value
 
-    @field_validator("auth_secret")
+    @field_validator("otp_secret", mode="before")
+    @classmethod
+    def blank_otp_secret_to_none(cls, value: str | None) -> str | None:
+        return value or None
+
+    @field_validator("auth_secret", "otp_secret")
     @classmethod
     def require_random_secret(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None:
@@ -61,11 +69,14 @@ class Settings(BaseSettings):
             if len(secret) != 64 or any(
                 character not in "0123456789abcdefABCDEF" for character in secret
             ):
-                raise ValueError("HASHTI_AUTH_SECRET must be 64 random hex characters")
+                raise ValueError("Auth and OTP secrets must be 64 random hex characters")
         return value
 
     @field_validator(
-        "telegram_bot_token", "bale_bot_token", "bale_webhook_secret", "kavenegar_api_key"
+        "telegram_bot_token",
+        "bale_bot_token",
+        "bale_webhook_secret",
+        "kavenegar_api_key",
     )
     @classmethod
     def empty_bot_secret_to_none(cls, value: SecretStr | None) -> SecretStr | None:
@@ -93,6 +104,18 @@ class Settings(BaseSettings):
         if value is None:
             return None
         return value.strip() or None
+
+    @field_validator("kavenegar_otp_template")
+    @classmethod
+    def normalize_otp_template(cls, value: str | None) -> str | None:
+        import re
+
+        if value is None or not value.strip():
+            return None
+        template = value.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", template):
+            raise ValueError("Invalid Kavenegar OTP template name")
+        return template
 
     @field_validator("telegram_proxy_url")
     @classmethod
@@ -154,4 +177,19 @@ class Settings(BaseSettings):
                 raise ValueError("HASHTI_BALE_WEBHOOK_SECRET is required when Bale is enabled")
         if self.kavenegar_enabled and self.kavenegar_api_key is None:
             raise ValueError("HASHTI_KAVENEGAR_API_KEY is required when Kavenegar is enabled")
+        if self.otp_enabled and (
+            self.kavenegar_api_key is None
+            or self.otp_secret is None
+            or self.kavenegar_otp_template is None
+        ):
+            raise ValueError("OTP requires API key, independent secret and approved template")
+        if (
+            self.otp_enabled
+            and self.auth_secret is not None
+            and (
+                self.otp_secret.get_secret_value().lower()
+                == self.auth_secret.get_secret_value().lower()
+            )
+        ):
+            raise ValueError("OTP secret must differ from auth secret")
         return self

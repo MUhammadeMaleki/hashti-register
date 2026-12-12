@@ -328,14 +328,18 @@ def test_telegram_client_error_classification_secret_scrubbing_and_http_proxy():
 
     # Settings factory builds and closes Telegram client cleanly with HTTP proxy.
     base_settings = Settings(
+        _env_file=None,
         database_url=SecretStr("postgresql+psycopg://u:p@127.0.0.1:55432/hashti_dev"),
         telegram_bot_enabled=False,
+        bale_bot_enabled=False,
     )
     assert build_enabled_clients(base_settings) == {}
 
     enabled_settings = Settings(
+        _env_file=None,
         database_url=SecretStr("postgresql+psycopg://u:p@127.0.0.1:55432/hashti_dev"),
         telegram_bot_enabled=True,
+        bale_bot_enabled=False,
         telegram_bot_token=SecretStr(FAKE_TOKEN),
         telegram_bot_username="hashti_bot",
         telegram_proxy_url=SecretStr("http://127.0.0.1:8080"),

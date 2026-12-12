@@ -56,6 +56,25 @@ test("API errors are translated without exposing internals", async () => {
   });
 });
 
+test("OTP auth calls keep code and grant out of URLs", async () => {
+  globalThis.document = { cookie: "hashti_csrf=test-token" };
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return new Response(JSON.stringify({ challenge_id: "challenge", status: "complete_profile" }), {
+      status: 200, headers: { "Content-Type": "application/json" },
+    });
+  };
+  await auth.otpRequest("09120000000", "access");
+  await auth.otpVerify("challenge", "09120000000", "access", "123456");
+  assert.deepEqual(calls.map(({ url }) => url), [
+    "/api/auth/guest/otp/request", "/api/auth/guest/otp/verify",
+  ]);
+  assert.equal(JSON.parse(calls[1].options.body).code, "123456");
+  assert.equal(calls[1].options.credentials, "same-origin");
+  assert.equal(calls[1].options.headers.get("X-CSRF-Token"), "test-token");
+});
+
 test("Persian mobile, Jalali and toman helpers", () => {
   assert.equal(normalizeMobile("+۹۸ ۹۱۲-۰۰۰ ۰۰۰۰"), "09120000000");
   assert.match(formatToman(125000), /۱۲۵٬۰۰۰ تومان/);

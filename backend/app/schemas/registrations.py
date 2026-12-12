@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from pydantic import Field
 
 from app.schemas.base import StrictBody
@@ -11,6 +13,11 @@ class Member(StrictBody):
 
 class GroupBody(StrictBody):
     members: list[Member] = Field(min_length=1, max_length=20)
+
+
+class WebRegistrationBody(StrictBody):
+    request_id: UUID
+    companions: list[Member] = Field(default_factory=list, max_length=19)
 
 
 class AdminRegistration(StrictBody):

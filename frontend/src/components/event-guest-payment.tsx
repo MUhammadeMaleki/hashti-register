@@ -86,17 +86,17 @@ export function EventGuestPayment({ eventId, cardNumber, accountHolder, onClose 
   }
 
   return <section className={`event-guest-payment${registration ? "" : " is-compact"}`} id="payment">
-    <div className="event-payment-dialog-top">
+    <div className={`event-payment-dialog-top${finance && registration ? " has-stats" : ""}`}>
       <h2>پرداخت و پیگیری این هشتی</h2>
-      {finance && registration && <div className="event-guest-payment-stats">
+      <Button type="button" className="secondary event-payment-close" aria-label="بستن پنجرهٔ پرداخت"
+        onClick={onClose}>×</Button>
+    </div>
+    {finance && registration && <div className="event-guest-payment-stats">
         <p>موجودی کیف پول <strong>{formatToman(finance.wallet_balance)}</strong></p>
         <p>بدهی همین هشتی <strong>{formatToman(registration.debt)}</strong></p>
         <p>تخفیف همین هشتی <strong>{formatToman(registration.active_discounts)}</strong></p>
         <p>تسویه‌شدهٔ همین هشتی <strong>{formatToman(registration.active_settlements)}</strong></p>
       </div>}
-      <Button type="button" className="secondary event-payment-close" aria-label="بستن پنجرهٔ پرداخت"
-        onClick={onClose}>×</Button>
-    </div>
     {loading ? <p role="status">در حال بررسی حساب…</p> :
       session?.actor_type !== "guest" || session.must_change_password ? <>
         <p>برای واریز مبلغ ورودی لطفاً وارد هشتی شوید.</p>
