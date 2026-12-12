@@ -1,6 +1,6 @@
 # هشتی
 
-پیاده‌سازی سامانه و ربات‌های هشتی بر مبنای [PRD](Hashti_PRD_v1.4.md)، [طراحی فنی](tech-design-v3.md) و [Backlog](backlog.md).
+پیاده‌سازی سامانه و ربات‌های هشتی بر مبنای [PRD نسخهٔ ۵](hashti-prd-v5.md)، [طراحی فنی نسخهٔ ۵](tech-design-v5.md) و [Backlog](backlog.md).
 Backend با FastAPI و SQLAlchemy 2، Frontend با Next.js App Router و TypeScript و دیتابیس PostgreSQL است؛ Docker استفاده نمی‌شود.
 
 الگوهای استقرار Linux، بکاپ و بازیابی در [راهنمای استقرار](deploy/README.md) هستند؛ جایگزین آزمون روی سرور واقعی نیستند.
