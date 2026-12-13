@@ -74,15 +74,32 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
             entry_fee=120_000,
             registration_status="open",
         )
+        guest_profile = Guest(
+            first_name="پویا", last_name="مرادی", phone="09129500100"
+        )
         session.add_all(
             [
                 secretary,
                 ev,
+                guest_profile,
                 Setting(key="card_number", value="6037-0000-1111-2222"),
                 Setting(key="account_holder", value="مجموعه هشتی"),
             ]
         )
         session.flush()
+        session.add_all(
+            [
+                Wallet(guest_id=guest_profile.id, balance=0),
+                BotLink(
+                    platform="telegram",
+                    platform_user_id=guest_chat,
+                    platform_chat_id=guest_chat,
+                    actor_type="guest",
+                    guest_id=guest_profile.id,
+                    linked_via="share_contact",
+                ),
+            ]
+        )
         session.add(EventSecretary(event_id=ev.id, user_id=secretary.id))
         session.add(
             BotLink(
@@ -99,14 +116,11 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
 
     guest_bot = FlowRunner(factory, client, chat_id=guest_chat, start_uid=1)
 
-    # 1) Unlinked guest browses open events and registers individually (NO BotLink created).
+    # 1) Linked guest browses open events and registers self without re-entering identity.
     assert guest_bot.cb("ev:list") == UpdateResult.PROCESSED
     assert guest_bot.cb(f"ev:show:{event_id}") == UpdateResult.PROCESSED
     assert guest_bot.cb(f"rg:single:{event_id}") == UpdateResult.PROCESSED
-    assert guest_bot.msg("پویا") == UpdateResult.PROCESSED
-    assert guest_bot.msg("مرادی") == UpdateResult.PROCESSED
-    assert guest_bot.msg("09129500100") == UpdateResult.PROCESSED
-    assert guest_bot.cb(_find_cb(client.messages[-1], "rg:sub:")) == UpdateResult.PROCESSED
+    assert "ثبت‌نام با موفقیت انجام شد" in client.messages[-1]["text"]
 
     # Dispatcher delivers registration notification to assigned secretary.
     dispatch_pending_outbox(factory, clients={"telegram": client})
@@ -114,13 +128,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
         m["chat_id"] == staff_chat and "پویا مرادی" in m["text"] for m in client.messages
     )
 
-    # 2) Guest links account via Share Contact (still NO GuestAccount created!).
-    assert guest_bot.cb("lk:menu") == UpdateResult.PROCESSED
-    assert guest_bot.cb("lk:contact") == UpdateResult.PROCESSED
-    assert guest_bot.contact("989129500100") == UpdateResult.PROCESSED
-    assert "وصل شد" in client.messages[-1]["text"]
-
-    # 3) Guest submits payment with JPEG photo (octet-stream MIME) + tracking code.
+    # 2) Guest submits payment with JPEG photo (octet-stream MIME) + tracking code.
     jpg_bytes = _make_image_bytes("JPEG", (32, 32))
     client.files["acc_jpg"] = jpg_bytes
     assert guest_bot.cb("py:start") == UpdateResult.PROCESSED
@@ -146,7 +154,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
     approve_cb = _find_cb(staff_photo, "pr:ok:")
     payment_id = int(approve_cb.split(":")[2])
 
-    # 4) Secretary approves receipt in Bot -> wallet credited to 100,000, guest notified!
+    # 3) Secretary approves receipt in Bot -> wallet credited to 100,000, guest notified!
     assert (
         process_update(
             factory,
@@ -161,7 +169,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
         m["chat_id"] == guest_chat and "تأیید شد" in m["text"] for m in client.messages
     )
 
-    # 5) Receipt already settled 100,000 of the 120,000 entry before attendance.
+    # 4) Receipt already settled 100,000 of the 120,000 entry before attendance.
     with factory() as session, session.begin():
         reg = session.scalar(select(Registration).where(Registration.event_id == event_id))
         assert reg is not None
@@ -174,7 +182,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
     assert "ماندهٔ بدهی: ۲۰٬۰۰۰ تومان" in client.messages[-1]["text"]
     assert _find_cb(client.messages[-1], "py:receipt:") == f"py:receipt:{event_id}"
 
-    # 6) Admin revokes guest's bot link -> subsequent /wallet is blocked immediately!
+    # 5) Admin revokes guest's bot link -> subsequent /wallet is blocked immediately!
     with factory() as session:
         unlink_guest_platform(
             session,
@@ -185,7 +193,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
             actor_id=secretary_id,
         )
     assert guest_bot.msg("/wallet") == UpdateResult.PROCESSED
-    assert "اول باید حسابت رو به ربات وصل کنی" in client.messages[-1]["text"]
+    assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in client.messages[-1]["text"]
 
     # Verify zero GuestAccount rows and clean final DB state.
     with factory() as session:
@@ -221,14 +229,28 @@ def test_concurrent_registration_submit_and_duplicate_bale_webhook(
             location_mode="tba",
             registration_status="open",
         )
-        session.add(ev)
+        self_guest = Guest(first_name="کیان", last_name="حسنی", phone="09129600099")
+        session.add_all([ev, self_guest])
         session.flush()
+        session.add_all(
+            [
+                Wallet(guest_id=self_guest.id, balance=0),
+                BotLink(
+                    platform="telegram",
+                    platform_user_id=chat_id,
+                    platform_chat_id=chat_id,
+                    actor_type="guest",
+                    guest_id=self_guest.id,
+                    linked_via="share_contact",
+                ),
+            ]
+        )
         event_id = ev.id
 
     # Prepare REG_REVIEW_GROUP state with a valid nonce.
-    assert bot.cb(f"rg:single:{event_id}") == UpdateResult.PROCESSED
+    assert bot.cb(f"rg:group:{event_id}") == UpdateResult.PROCESSED
+    assert bot.msg("همراه") == UpdateResult.PROCESSED
     assert bot.msg("کیان") == UpdateResult.PROCESSED
-    assert bot.msg("حسنی") == UpdateResult.PROCESSED
     assert bot.msg("09129600100") == UpdateResult.PROCESSED
     sub_cb = _find_cb(client.messages[-1], "rg:sub:")
 
@@ -257,7 +279,7 @@ def test_concurrent_registration_submit_and_duplicate_bale_webhook(
                     Registration.event_id == event_id
                 )
             )
-            == 1
+            == 2
         )
         assert (
             session.scalar(

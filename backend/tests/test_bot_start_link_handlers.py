@@ -7,6 +7,7 @@ from app.bot import Platform
 from app.bot.clients.base import parse_bot_api_update
 from app.bot.fsm import BotState
 from app.bot.handlers.start_link import _show_link_menu
+from app.bot.messages import ERROR_MESSAGES
 from app.bot.router import UpdateResult, process_update
 from app.core.database import build_session_factory
 from app.models import BotConversation, BotLink, Guest, User, Wallet
@@ -185,7 +186,9 @@ def test_welcome_photo_sent_on_start_and_falls_back_to_text(monkeypatch):
         assert client.photos[0]["filename"] == "welcome.jpg"
         assert len(client.photos[0]["photo"]) > 10_000
         assert "به ربات هشتی خوش اومدی" in client.photos[0]["caption"]
-        assert "lk:menu" in inline_callbacks(client.photos[0])
+        assert "ev:list" not in inline_callbacks(client.photos[0])
+        assert not inline_callbacks(client.photos[0])
+        assert client.photos[0]["reply_markup"]["keyboard"][0][0]["request_contact"] is True
 
     # Fallback to text if send_photo fails.
     failing = SpyPlatformClient("bale")
@@ -205,6 +208,39 @@ def test_welcome_photo_sent_on_start_and_falls_back_to_text(monkeypatch):
     assert len(failing.photos) == 0
     assert len(failing.messages) == 1
     assert "به ربات هشتی خوش اومدی" in failing.messages[0]["text"]
+
+
+def test_unlinked_user_cannot_bypass_onboarding_with_commands_or_callbacks(
+    management_environment,  # noqa: F811
+):
+    engine, _ = management_environment
+    factory = build_session_factory(engine)
+    client = SpyPlatformClient("telegram")
+    user_id = 17210
+
+    for update_id, raw_update in (
+        (1, msg_update(1, user_id, "/hashti")),
+        (2, msg_update(2, user_id, "/help")),
+        (3, cb_update(3, user_id, "ev:list")),
+        (4, cb_update(4, user_id, "rg:single:999")),
+        (5, cb_update(5, user_id, "py:topup")),
+    ):
+        assert (
+            process_update(
+                factory,
+                platform="telegram",
+                raw_update=raw_update,
+                client=client,
+            )
+            == UpdateResult.PROCESSED
+        ), update_id
+        message = client.messages[-1]
+        assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in message["text"]
+        assert "ev:list" not in inline_callbacks(message)
+        assert not inline_callbacks(message)
+        assert message["reply_markup"]["keyboard"][0][0]["request_contact"] is True
+
+    assert any(item["show_alert"] for item in client.callbacks)
 
 
 def test_telegram_web_link_help_points_to_site_profile(management_environment):  # noqa: F811
@@ -255,7 +291,7 @@ def test_router_telegram_start_deep_link_dual_role_and_independent_unlink(
     client = SpyPlatformClient("telegram")
     tg_uid = 17101
 
-    # 1. Plain /start for unlinked user shows link button.
+    # 1. Plain /start for an unlinked user shows onboarding only.
     assert (
         process_update(
             factory, platform="telegram", raw_update=msg_update(1, tg_uid, "/start"), client=client
@@ -264,7 +300,10 @@ def test_router_telegram_start_deep_link_dual_role_and_independent_unlink(
     )
     assert len(client.messages) == 1
     assert "به ربات هشتی خوش اومدی" in client.messages[0]["text"]
-    assert "lk:menu" in inline_callbacks(client.messages[-1])
+    assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in client.messages[0]["text"]
+    assert "ev:list" not in inline_callbacks(client.messages[-1])
+    assert not inline_callbacks(client.messages[-1])
+    assert client.messages[-1]["reply_markup"]["keyboard"][0][0]["request_contact"] is True
 
     # 2. /start <guest_token> links guest role.
     assert (
@@ -471,6 +510,16 @@ def test_router_share_contact_forwarded_rejected_and_new_guest_confirmation_flow
         raw_update=contact_update(4, bale_uid, bale_uid, "989120001731"),
         client=client,
     )
+    assert client.messages[-2]["reply_markup"] == {"remove_keyboard": True}
+    assert "این شماره رو توی سایت هشتی پیدا نکردیم" in client.messages[-1]["text"]
+    assert "شمارهٔ شبکهٔ اجتماعیت فرق داره" in client.messages[-1]["text"]
+    button_texts = {
+        button["text"]
+        for row in client.messages[-1]["reply_markup"]["inline_keyboard"]
+        for button in row
+    }
+    assert {"🌱 بار اولمه", "🔁 شماره‌هام فرق داره"} <= button_texts
+    assert "ev:list" not in inline_callbacks(client.messages[-1])
     with factory() as session:
         assert session.scalar(select(Guest).where(Guest.phone == "09120001731")) is None
         conv = session.scalar(
@@ -536,7 +585,12 @@ def test_router_share_contact_forwarded_rejected_and_new_guest_confirmation_flow
     process_update(
         factory, platform="bale", raw_update=msg_update(11, bale_uid, "کریمی"), client=client
     )
-    assert "پروفایلت ساخته شد" in client.messages[-1]["text"]
+    assert client.messages[-1]["text"] == (
+        "پروفایلت ساخته شد! 🎉\n\n"
+        "به ربات هشتی خوش اومدی 👋\n"
+        "اینجا می‌تونی هشتی‌های آینده رو ببینی و برای خودت و دوستات ثبت‌نام کنی. 🎟️\n\n"
+        "از دکمه‌های پایین شروع کن 👇"
+    )
     with factory() as session:
         guest = session.scalar(select(Guest).where(Guest.phone == "09120001731"))
         assert guest is not None and guest.first_name == "نیلوفر" and guest.last_name == "کریمی"
@@ -546,3 +600,100 @@ def test_router_share_contact_forwarded_rejected_and_new_guest_confirmation_flow
             select(BotLink).where(BotLink.guest_id == guest.id, BotLink.revoked_at.is_(None))
         )
         assert link is not None and link.linked_via == "share_contact"
+
+
+def test_new_guest_flow_cancel_and_expiry_leave_no_profile(
+    management_environment,  # noqa: F811
+):
+    engine, _ = management_environment
+    factory = build_session_factory(engine)
+    client = SpyPlatformClient("telegram")
+    user_id = 17302
+    phone = "09120001732"
+
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=cb_update(1, user_id, "lk:contact"),
+        client=client,
+    )
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=contact_update(2, user_id, user_id, phone),
+        client=client,
+    )
+    with factory() as session:
+        nonce = session.scalar(
+            select(BotConversation.flow_nonce).where(
+                BotConversation.platform == "telegram",
+                BotConversation.chat_id == user_id,
+            )
+        )
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=cb_update(3, user_id, f"lk:new:{nonce}"),
+        client=client,
+    )
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=msg_update(4, user_id, "/cancel"),
+        client=client,
+    )
+    with factory() as session:
+        conversation = session.scalar(
+            select(BotConversation).where(
+                BotConversation.platform == "telegram",
+                BotConversation.chat_id == user_id,
+            )
+        )
+        assert conversation is not None and conversation.state == BotState.LINK_AWAIT_CONTACT
+        assert session.scalar(select(Guest).where(Guest.phone == phone)) is None
+
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=cb_update(5, user_id, "lk:contact"),
+        client=client,
+    )
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=contact_update(6, user_id, user_id, phone),
+        client=client,
+    )
+    with factory() as session, session.begin():
+        conversation = session.scalar(
+            select(BotConversation).where(
+                BotConversation.platform == "telegram",
+                BotConversation.chat_id == user_id,
+            )
+        )
+        assert conversation is not None
+        nonce = conversation.flow_nonce
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=cb_update(7, user_id, f"lk:new:{nonce}"),
+        client=client,
+    )
+    with factory() as session, session.begin():
+        conversation = session.scalar(
+            select(BotConversation).where(
+                BotConversation.platform == "telegram",
+                BotConversation.chat_id == user_id,
+            )
+        )
+        assert conversation is not None
+        conversation.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    process_update(
+        factory,
+        platform="telegram",
+        raw_update=msg_update(8, user_id, "نام آزمایشی"),
+        client=client,
+    )
+    assert any(ERROR_MESSAGES["flow_expired"] in item["text"] for item in client.messages[-2:])
+    with factory() as session:
+        assert session.scalar(select(Guest).where(Guest.phone == phone)) is None

@@ -188,12 +188,58 @@ def test_share_contact_table_rules_and_new_guest_flow(management_environment):  
             last_name="هشتی",
         )
         assert created.status == "linked"
+        assert created.created_guest is True
         assert created.link is not None
         new_guest = session.get(Guest, created.link.guest_id)
         assert new_guest is not None and new_guest.phone == "09120000999"
         new_wallet = session.scalar(select(Wallet).where(Wallet.guest_id == new_guest.id))
         assert new_wallet is not None and new_wallet.balance == 0
         assert session.get(Guest, guest_b_id) is not None
+
+
+def test_concurrent_new_guest_confirmation_creates_one_profile(
+    management_environment,  # noqa: F811
+):
+    engine, _ = management_environment
+    factory = build_session_factory(engine)
+    gate = Barrier(2)
+
+    def create(platform: str, user_id: int):
+        with factory() as session:
+            gate.wait()
+            result = create_and_link_new_guest(
+                session,
+                platform=platform,  # type: ignore[arg-type]
+                platform_user_id=user_id,
+                platform_chat_id=user_id,
+                phone="09120000998",
+                first_name="هم‌زمان",
+                last_name="هشتی",
+            )
+            assert result.link is not None
+            return result.created_guest, result.link.guest_id
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        telegram = pool.submit(create, "telegram", 9198)
+        bale = pool.submit(create, "bale", 9298)
+        outcomes = [telegram.result(timeout=15), bale.result(timeout=15)]
+
+    assert sorted(created for created, _ in outcomes) == [False, True]
+    assert len({guest_id for _, guest_id in outcomes}) == 1
+    guest_id = outcomes[0][1]
+    with factory() as session:
+        assert session.scalar(
+            select(func.count()).select_from(Guest).where(Guest.phone == "09120000998")
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(Wallet).where(Wallet.guest_id == guest_id)
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(BotLink).where(
+                BotLink.guest_id == guest_id,
+                BotLink.revoked_at.is_(None),
+            )
+        ) == 2
 
 
 def test_one_time_token_issuance_replacement_validation_and_concurrency(

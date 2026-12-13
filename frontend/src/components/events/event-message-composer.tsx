@@ -183,7 +183,7 @@ export function EventMessageComposer({ eventId, selected, includeFinance, onDism
         value={text} disabled={busy || loadingTemplate}
         onChange={(event) => { setText(event.target.value); setPreview(null); setError(""); }} />
       <p className={styles.tokenHint}>متغیرهای قابل استفاده: {"{نام}"}، {"{هشتی}"}
-        {includeFinance && <>، {"{خلاصه_مالی}"}، {"{بدهی}"}، {"{لینک_پرداخت}"}</>}.
+        {includeFinance && <>، {"{خلاصه_مالی}"}، {"{بدهی}"}</>}.
         لینک دلخواه را هم می‌توانید مستقیم در متن بگذارید. برای بولد کردن در ربات‌ها از **متن** استفاده کنید.</p>
       <div className={styles.summary}>
         <strong>{persianDigits(String(recipientCount))} نفر · {persianDigits(String(selections.length))} ارسال</strong>

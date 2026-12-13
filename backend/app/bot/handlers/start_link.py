@@ -13,10 +13,12 @@ from app.bot.keyboards import (
     BTN_RESTART,
     LEGACY_BTN_EVENTS,
     cancel_only_keyboard,
+    different_phone_link_keyboard,
     help_keyboard,
     link_method_keyboard,
     new_guest_confirm_keyboard,
     persistent_nav_keyboard,
+    remove_reply_keyboard,
     share_contact_reply_keyboard,
     unlink_menu_keyboard,
 )
@@ -149,7 +151,15 @@ def _handle_callback(
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             h.reset_to_idle(preserve_payment_return=True)
         answer_callback_safely(client, update.callback_query_id)
-        _send_help(session_factory, client, platform=platform, chat_id=chat_id)
+        is_guest, _, _, _ = live_role_flags(
+            session_factory, platform=platform, platform_user_id=user_id
+        )
+        if is_guest:
+            _send_help(session_factory, client, platform=platform, chat_id=chat_id)
+        else:
+            send_home_menu(
+                session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
+            )
         return True
 
     if data == "fl:cancel":
@@ -257,7 +267,9 @@ def _handle_callback(
                     "توی سایت هشتی (/account) یا از دبیر/مدیر بگیر و بازش کن. 🔗"
                 )
             client.send_message(
-                chat_id, help_msg, reply_markup=link_method_keyboard(platform=platform)
+                chat_id,
+                help_msg,
+                reply_markup=different_phone_link_keyboard(platform=platform),
             )
         return True
 
@@ -325,7 +337,15 @@ def _handle_message(
     if text in {"/help", BTN_HELP}:
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             h.reset_to_idle(preserve_payment_return=True)
-        _send_help(session_factory, client, platform=platform, chat_id=chat_id)
+        is_guest, _, _, _ = live_role_flags(
+            session_factory, platform=platform, platform_user_id=user_id
+        )
+        if is_guest:
+            _send_help(session_factory, client, platform=platform, chat_id=chat_id)
+        else:
+            send_home_menu(
+                session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
+            )
         return True
 
     if text in {BTN_EVENTS, LEGACY_BTN_EVENTS}:
@@ -393,10 +413,13 @@ def _handle_message(
         was_expired = h.was_expired
 
     if was_expired:
+        is_guest, _, _, _ = live_role_flags(
+            session_factory, platform=platform, platform_user_id=user_id
+        )
         client.send_message(
             chat_id,
             ERROR_MESSAGES["flow_expired"],
-            reply_markup=persistent_nav_keyboard(),
+            reply_markup=persistent_nav_keyboard() if is_guest else remove_reply_keyboard(),
         )
         send_home_menu(
             session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
@@ -473,10 +496,13 @@ def _handle_message(
         except BotLinkError as error:
             with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
                 h.reset_to_idle(preserve_payment_return=True)
+            is_guest, _, _, _ = live_role_flags(
+                session_factory, platform=platform, platform_user_id=user_id
+            )
             client.send_message(
                 chat_id,
                 ERROR_MESSAGES.get(error.code, ERROR_MESSAGES["temporary_error"]),
-                reply_markup=persistent_nav_keyboard(),
+                reply_markup=persistent_nav_keyboard() if is_guest else remove_reply_keyboard(),
             )
             send_home_menu(
                 session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
@@ -494,12 +520,14 @@ def _handle_message(
             client.send_message(
                 chat_id,
                 "شماره‌ات دریافت شد ✅",
-                reply_markup=persistent_nav_keyboard(),
+                reply_markup=remove_reply_keyboard(),
             )
             client.send_message(
                 chat_id,
-                "این شماره رو هنوز توی هشتی پیدا نکردم 🌱\n"
-                "اولین باره میای یا قبلاً با یه شمارهٔ دیگه ثبت‌نام کردی؟",
+                "🔎 این شماره رو توی سایت هشتی پیدا نکردیم.\n\n"
+                "برای اینکه درست راهنماییت کنیم، بگو:\n"
+                "🌱 بار اوله میای؟\n"
+                "🔁 یا شماره‌ای که توی سایت ثبت کردی با شمارهٔ شبکهٔ اجتماعیت فرق داره؟",
                 reply_markup=new_guest_confirm_keyboard(nonce),
             )
             return True
@@ -548,6 +576,7 @@ def _handle_message(
             return True
         phone = str(payload.get("phone") or "")
         first_name = str(payload.get("first_name") or "")
+        include_welcome = True
         try:
             with session_factory() as session:
                 result = create_and_link_new_guest(
@@ -559,7 +588,17 @@ def _handle_message(
                     first_name=first_name,
                     last_name=text,
                 )
-            prefix = f"پروفایلت ساخته شد! 🎉\n{_format_link_success(result)}"
+            if result.created_guest:
+                include_welcome = False
+                prefix = (
+                    "پروفایلت ساخته شد! 🎉\n\n"
+                    "به ربات هشتی خوش اومدی 👋\n"
+                    "اینجا می‌تونی هشتی‌های آینده رو ببینی و برای خودت و دوستات "
+                    "ثبت‌نام کنی. 🎟️\n\n"
+                    "از دکمه‌های پایین شروع کن 👇"
+                )
+            else:
+                prefix = f"حسابت پیدا شد ✅\n{_format_link_success(result)}"
         except BotLinkError as error:
             prefix = ERROR_MESSAGES.get(error.code, ERROR_MESSAGES["temporary_error"])
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
@@ -571,6 +610,7 @@ def _handle_message(
             chat_id=chat_id,
             user_id=user_id,
             prefix=prefix,
+            include_welcome=include_welcome,
         )
         return True
 

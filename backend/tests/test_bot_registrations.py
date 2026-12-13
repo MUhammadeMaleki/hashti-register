@@ -6,18 +6,22 @@ from test_management import management_environment  # noqa: F401
 
 from app.core.database import build_session_factory
 from app.models import (
+    AuditLog,
     BotLink,
     BotOutbox,
     Event,
+    EventCharge,
     EventSecretary,
     Guest,
+    GuestAccount,
     Registration,
     User,
     Wallet,
 )
 from app.schemas.registrations import GroupBody, Member
+from app.services.actor import bot_guest_context
 from app.services.auth import Actor
-from app.services.registrations import register_one, register_public
+from app.services.registrations import register_bot, register_one, register_public
 
 
 def staff_link(user_id: int, platform_user_id: int, platform: str = "telegram") -> BotLink:
@@ -224,3 +228,91 @@ def test_outbox_failure_rolls_back_whole_registration_batch(
         assert session.scalar(select(func.count()).select_from(Wallet)) == 0
         assert session.scalar(select(func.count()).select_from(Registration)) == 0
         assert session.scalar(select(func.count()).select_from(BotOutbox)) == 0
+
+
+def test_linked_bot_group_registration_is_atomic_and_includes_self(
+    management_environment,  # noqa: F811
+):
+    engine, _ = management_environment
+    factory = build_session_factory(engine)
+    with factory() as session, session.begin():
+        event = Event(
+            event_number=908,
+            title="گروه اتمیک",
+            registration_status="open",
+            entry_fee=75_000,
+        )
+        self_guest = Guest(first_name="خود", last_name="کاربر", phone="09120000610")
+        cancelled_guest = Guest(first_name="لغو", last_name="شده", phone="09120000612")
+        session.add_all([event, self_guest, cancelled_guest])
+        session.flush()
+        session.add_all(
+            [Wallet(guest_id=self_guest.id), Wallet(guest_id=cancelled_guest.id)]
+        )
+        link = BotLink(
+            platform="telegram",
+            platform_user_id=8101,
+            platform_chat_id=8101,
+            actor_type="guest",
+            guest_id=self_guest.id,
+            linked_via="share_contact",
+        )
+        session.add(link)
+        session.flush()
+        session.add(
+            Registration(
+                event_id=event.id,
+                guest_id=cancelled_guest.id,
+                status="cancelled",
+                attendance="pending",
+                source="public",
+            )
+        )
+        event_id = event.id
+        context = bot_guest_context(link)
+
+    # The linked owner cannot be smuggled into the companions list a second time.
+    with factory() as session, pytest.raises(Exception) as duplicate_exc:
+        register_bot(
+            session,
+            event_id,
+            [Member(first_name="خود", last_name="تکراری", phone="+989120000610")],
+            context,
+            source="telegram",
+            batch_id="bot:telegram:8101:duplicate-self",
+        )
+    assert getattr(duplicate_exc.value, "detail", None) == {
+        "code": "duplicate_member",
+        "index": 0,
+    }
+
+    with factory() as session, pytest.raises(Exception) as exc_info:
+        register_bot(
+            session,
+            event_id,
+            [
+                Member(first_name="همراه", last_name="جدید", phone="09120000611"),
+                Member(first_name="لغو", last_name="شده", phone="09120000612"),
+            ],
+            context,
+            source="telegram",
+            batch_id="bot:telegram:8101:atomic-failure",
+        )
+    assert getattr(exc_info.value, "detail", None) == {
+        "code": "registration_cancelled",
+        "index": 1,
+    }
+    with factory() as session:
+        assert session.scalar(
+            select(func.count()).select_from(Registration).where(
+                Registration.event_id == event_id, Registration.status == "active"
+            )
+        ) == 0
+        assert session.scalar(select(Guest).where(Guest.phone == "09120000611")) is None
+        assert session.scalar(select(func.count()).select_from(Guest)) == 2
+        assert session.scalar(select(func.count()).select_from(Wallet)) == 2
+        assert session.scalar(select(func.count()).select_from(EventCharge)) == 0
+        assert session.scalar(select(func.count()).select_from(AuditLog)) == 0
+        assert session.scalar(select(func.count()).select_from(BotOutbox)) == 0
+        assert session.scalar(select(func.count()).select_from(GuestAccount)) == 0
+        assert session.scalar(select(func.count()).select_from(BotLink)) == 1

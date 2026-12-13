@@ -7,7 +7,7 @@ from test_bot_start_link_handlers import inline_callbacks
 from test_management import management_environment  # noqa: F401
 
 from app.core.database import build_session_factory
-from app.models import BotLink, Event, PaymentSubmission, Registration
+from app.models import BotLink, Event, Guest, PaymentSubmission, Registration, Wallet
 from app.schemas.registrations import Member
 from app.services.registrations import register_one
 
@@ -83,23 +83,33 @@ def test_registration_is_complete_before_optional_payment(management_environment
     bot = FlowRunner(factory, client, chat_id=90457, start_uid=1)
     with factory() as session, session.begin():
         event = Event(event_number=1, title="ثبت نام", entry_fee=150, registration_status="open")
-        session.add(event)
+        self_guest = Guest(first_name="نام", last_name="خانوادگی", phone="09120004580")
+        session.add_all([event, self_guest])
         session.flush()
+        session.add_all(
+            [
+                Wallet(guest_id=self_guest.id, balance=0),
+                BotLink(
+                    platform="telegram",
+                    platform_user_id=90457,
+                    platform_chat_id=90457,
+                    actor_type="guest",
+                    guest_id=self_guest.id,
+                    linked_via="share_contact",
+                ),
+            ]
+        )
         event_id = event.id
     bot.cb(f"rg:{'group' if group else 'single'}:{event_id}")
-    bot.msg("نام")
-    bot.msg("خانوادگی")
-    bot.msg("09120004580")
     if group:
-        bot.cb(_find_cb(client.messages[-1], "rg:add:"))
         bot.msg("نام همراه")
         bot.msg("خانوادگی همراه")
         bot.msg("09120004581")
-    bot.cb(_find_cb(client.messages[-1], "rg:sub:"))
+        bot.cb(_find_cb(client.messages[-1], "rg:sub:"))
     assert f"st:event:{event_id}" in inline_callbacks(client.messages[-1])
     assert "بعداً" in client.messages[-1]["text"]
     if group:
-        assert "سهم همراهت" in client.messages[-1]["text"]
+        assert "انتقال سهم همراهان" in client.messages[-1]["text"]
     with factory() as session:
         regs = session.scalars(select(Registration)).all()
         assert len(regs) == (2 if group else 1)

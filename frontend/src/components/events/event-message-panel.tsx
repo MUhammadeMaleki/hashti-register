@@ -33,10 +33,9 @@ function hasUnknownHistory(selected: SelectedRow[]) {
 }
 
 const requiredTokens: Record<LegacyMessageKind, string[]> = {
-  bill: ["{نام}", "{هشتی}", "{خلاصه_مالی}", "{بدهی}", "{لینک_پرداخت}"],
+  bill: ["{نام}", "{هشتی}", "{خلاصه_مالی}", "{بدهی}"],
   survey: ["{نام}", "{هشتی}", "{لینک_نظرسنجی}"],
-  combined: ["{نام}", "{هشتی}", "{خلاصه_مالی}", "{بدهی}",
-    "{لینک_پرداخت}", "{لینک_نظرسنجی}"],
+  combined: ["{نام}", "{هشتی}", "{خلاصه_مالی}", "{بدهی}", "{لینک_نظرسنجی}"],
 };
 
 export function EventMessagePanel({ eventId, cancelled, selected, surveyUrl, surveyDomain,

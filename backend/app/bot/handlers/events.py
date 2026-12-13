@@ -115,6 +115,7 @@ def _send_events_list(
             chat_id=chat_id,
             user_id=user_id,
             prefix=ERROR_MESSAGES["no_open_events"],
+            include_welcome=False,
         )
         return
 

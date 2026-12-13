@@ -374,7 +374,7 @@ def test_bot_review_live_authorization_and_stale_button_best_effort_clear(
         )
         == UpdateResult.PROCESSED
     )
-    assert "پیدا نشد" in client.messages[-1]["text"]
+    assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in client.messages[-1]["text"]
 
     # 2) Unassigned secretary blocked on both approve and reject.
     assert (
@@ -408,7 +408,7 @@ def test_bot_review_live_authorization_and_stale_button_best_effort_clear(
         )
         == UpdateResult.PROCESSED
     )
-    assert "پیدا نشد" in client.messages[-1]["text"]
+    assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in client.messages[-1]["text"]
 
     # 4) Payment gets rejected on web -> stale bot approve click reports final status & clears!
     with factory() as session:

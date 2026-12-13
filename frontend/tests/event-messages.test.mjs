@@ -40,7 +40,7 @@ test("options, preview, confirm and history call event-scoped routes", async () 
     "/admin/events/12/message-options?registration_ids=7&registration_ids=8");
   await eventMessagesApi.preview(12, [{ registration_id: 7, channel: "telegram",
     kind: "combined" }], { bill: {}, survey: {}, combined: {} },
-  "سلام {نام}، {هشتی}، {خلاصه_مالی}، {بدهی}، {لینک_پرداخت}، {لینک_نظرسنجی}");
+  "سلام {نام}، {هشتی}، {خلاصه_مالی}، {بدهی}، {لینک_نظرسنجی}");
   assert.equal(calls.at(-1).path, "/admin/events/12/message-previews");
   assert.equal(calls.at(-1).options.method, "POST");
   assert.equal(JSON.parse(calls.at(-1).options.body).items.length, 1);

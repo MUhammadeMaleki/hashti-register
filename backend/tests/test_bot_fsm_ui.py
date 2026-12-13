@@ -209,6 +209,7 @@ def test_persian_messages_jalali_dates_and_keyboard_callback_limits():
         42, "شب شعر", members, [{"index": 0, "status": "created", "registration_id": 1}]
     )
     assert "✅" in res_text
+    assert "تو هشتی می‌بینیمت ☕" in res_text
     assert "۶۰۳۷" in format_card_payment_instructions(
         card_number="6037-9911", card_holder="هشتی", event_number=42, event_title="شب شعر"
     )
@@ -242,8 +243,8 @@ def test_persian_messages_jalali_dates_and_keyboard_callback_limits():
     )
     assert "حداکثر مبلغ قابل تسویه از کیف پول: ۱۰۰٬۰۰۰ تومان" in fin_detail
     detail_kb = event_detail_keyboard(99)["inline_keyboard"]
-    assert detail_kb[0][0]["text"] == "👤 ثبت‌نام یک‌نفره"
-    assert detail_kb[0][1]["text"] == "👥 ثبت‌نام گروهی"
+    assert detail_kb[0][0]["text"] == "👤 فقط خودم"
+    assert detail_kb[0][1]["text"] == "👥 خودم و همراهانم"
     assert detail_kb[0][0]["callback_data"] == "rg:single:99"
     assert detail_kb[0][1]["callback_data"] == "rg:group:99"
 

@@ -15,13 +15,16 @@ from app.bot.clients.base import (
     NormalizedUpdate,
     parse_bot_api_update,
 )
+from app.bot.handlers.common import answer_callback_safely, live_role_flags, send_home_menu
 from app.bot.handlers.events import handle_events_update
 from app.bot.handlers.payment_review import handle_payment_review_update
 from app.bot.handlers.payment_submit import handle_payment_submit_update
 from app.bot.handlers.registration import handle_registration_update
 from app.bot.handlers.start_link import handle_start_link_update
 from app.bot.handlers.wallet_settle import handle_wallet_settle_update
+from app.bot.messages import ERROR_MESSAGES
 from app.repositories import bot as bot_repo
+from app.services.bot_links import get_platform_user_links
 
 logger = logging.getLogger(__name__)
 
@@ -54,8 +57,49 @@ def default_update_handler(
     """Dispatch private-chat updates to registered conversation handlers."""
     if client is None:
         return
+    if handle_start_link_update(session_factory, update, client):
+        return
+
+    if update.chat_id is None or update.from_user_id is None:
+        return
+    is_guest_linked, is_staff_linked, _, _ = live_role_flags(
+        session_factory,
+        platform=update.platform,
+        platform_user_id=update.from_user_id,
+    )
+    if not is_guest_linked and not is_staff_linked:
+        if (update.callback_data or "").startswith("st:") and handle_wallet_settle_update(
+            session_factory, update, client
+        ):
+            return
+        with session_factory() as session:
+            links = get_platform_user_links(
+                session,
+                platform=update.platform,
+                platform_user_id=update.from_user_id,
+            )
+        inactive_guest = links.guest_link is not None
+        answer_callback_safely(
+            client,
+            update.callback_query_id,
+            (
+                ERROR_MESSAGES["account_inactive"]
+                if inactive_guest
+                else "اول حسابت رو به ربات وصل کن"
+            ),
+            show_alert=True,
+        )
+        send_home_menu(
+            session_factory,
+            client,
+            platform=update.platform,
+            chat_id=update.chat_id,
+            user_id=update.from_user_id,
+            prefix=ERROR_MESSAGES["account_inactive"] if inactive_guest else None,
+        )
+        return
+
     for handler in (
-        handle_start_link_update,
         handle_events_update,
         handle_registration_update,
         handle_payment_submit_update,

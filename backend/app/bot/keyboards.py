@@ -85,11 +85,21 @@ def remove_reply_keyboard() -> dict:
 def new_guest_confirm_keyboard(nonce: str) -> dict:
     return {
         "inline_keyboard": [
-            [{"text": "✅ اولین بارمه", "callback_data": f"lk:new:{nonce}"}],
-            [{"text": "🔁 با یه شمارهٔ دیگه ثبت‌نام کردم", "callback_data": f"lk:diff:{nonce}"}],
+            [{"text": "🌱 بار اولمه", "callback_data": f"lk:new:{nonce}"}],
+            [{"text": "🔁 شماره‌هام فرق داره", "callback_data": f"lk:diff:{nonce}"}],
             [{"text": "❌ انصراف", "callback_data": "fl:cancel"}],
         ]
     }
+
+
+def different_phone_link_keyboard(*, platform: Platform) -> dict:
+    rows: list[list[dict]] = []
+    if platform == "bale" and not BALE_CAPABILITIES.supports_deep_link:
+        rows.append([{"text": "🔑 ورود کد اتصال", "callback_data": "lk:code"}])
+    else:
+        rows.append([{"text": "🌐 گرفتن لینک از سایت", "callback_data": "lk:web_help"}])
+    rows.append([{"text": "❌ انصراف", "callback_data": "fl:cancel"}])
+    return {"inline_keyboard": rows}
 
 
 def unlink_menu_keyboard(*, has_guest_link: bool, has_user_link: bool) -> dict:
@@ -126,8 +136,8 @@ def event_detail_keyboard(event_id: int) -> dict:
     return {
         "inline_keyboard": [
             [
-                {"text": "👤 ثبت‌نام یک‌نفره", "callback_data": f"rg:single:{event_id}"},
-                {"text": "👥 ثبت‌نام گروهی", "callback_data": f"rg:group:{event_id}"},
+                {"text": "👤 فقط خودم", "callback_data": f"rg:single:{event_id}"},
+                {"text": "👥 خودم و همراهانم", "callback_data": f"rg:group:{event_id}"},
             ],
             [{"text": "🔙 برگشت به هشتی‌های آینده", "callback_data": "ev:list"}],
         ]
@@ -137,9 +147,9 @@ def event_detail_keyboard(event_id: int) -> dict:
 def group_review_keyboard(nonce: str, *, can_add_more: bool, member_count: int) -> dict:
     rows: list[list[dict]] = []
     if can_add_more:
-        rows.append([{"text": "➕ اضافه‌کردن نفر بعدی", "callback_data": f"rg:add:{nonce}"}])
+        rows.append([{"text": "➕ افزودن همراه", "callback_data": f"rg:add:{nonce}"}])
     if member_count > 0:
-        rows.append([{"text": "✏️ ویرایش یا حذف نفر", "callback_data": f"rg:edit:{nonce}"}])
+        rows.append([{"text": "✏️ ویرایش یا حذف همراه", "callback_data": f"rg:edit:{nonce}"}])
         rows.append([{"text": "✅ ثبت‌نام نهایی", "callback_data": f"rg:sub:{nonce}"}])
     rows.append([{"text": "❌ انصراف", "callback_data": "fl:cancel"}])
     return {"inline_keyboard": rows}

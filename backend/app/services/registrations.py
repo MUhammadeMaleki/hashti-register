@@ -34,7 +34,7 @@ RegistrationSource = Literal["public", "admin", "telegram", "bale"]
 
 def _locked_event(session: Session, event_id: int, source: RegistrationSource) -> Event:
     event = events_repo.event_for_update(session, event_id)
-    if event is None or (source != "admin" and (event.is_cancelled or event.is_historical_import)):
+    if event is None or (source != "admin" and event.is_historical_import):
         raise HTTPException(status_code=404, detail="event_not_found")
     if event.is_cancelled:
         raise HTTPException(status_code=409, detail="event_cancelled")
@@ -225,6 +225,115 @@ def register_public(
                 members=created_members,
             )
     return {"results": results}
+
+
+def register_bot(
+    session: Session,
+    event_id: int,
+    companions: list[Member],
+    context: GuestActorContext,
+    *,
+    source: Literal["telegram", "bale"],
+    batch_id: str,
+) -> dict:
+    """Atomically register the linked bot guest and up to 19 companions."""
+    if context.channel != source:
+        raise HTTPException(status_code=403, detail="forbidden")
+    self_guest = guests_repo.get_guest(session, context.owner_guest_id)
+    if self_guest is None:
+        raise HTTPException(status_code=403, detail="forbidden")
+    if len(companions) > 19:
+        raise HTTPException(status_code=422, detail="too_many_members")
+
+    normalized: list[Member] = []
+    seen = {self_guest.phone}
+    for index, member in enumerate(companions):
+        first_name = member.first_name.strip()
+        last_name = member.last_name.strip()
+        if not first_name or not last_name or len(first_name) > 100 or len(last_name) > 100:
+            raise HTTPException(
+                status_code=422, detail={"code": "invalid_registration", "index": index}
+            )
+        try:
+            phone = normalize_phone(member.phone)
+        except ValueError:
+            raise HTTPException(
+                status_code=422, detail={"code": "invalid_phone", "index": index}
+            ) from None
+        if phone in seen:
+            raise HTTPException(
+                status_code=422, detail={"code": "duplicate_member", "index": index}
+            )
+        seen.add(phone)
+        normalized.append(Member(first_name=first_name, last_name=last_name, phone=phone))
+
+    session.rollback()
+    with session.begin():
+        event = _locked_event(session, event_id, source)
+        for phone in sorted(member.phone for member in normalized):
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:phone, 0))"),
+                {"phone": phone},
+            )
+
+        guests = [session.get(Guest, context.owner_guest_id)]
+        guests.extend(guests_repo.guest_by_phone(session, member.phone) for member in normalized)
+        existing = [
+            registrations_repo.registration_by_event_guest(session, event_id, guest.id)
+            if guest is not None
+            else None
+            for guest in guests
+        ]
+        for index, registration in enumerate(existing):
+            if registration is not None and registration.status == "cancelled":
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "registration_cancelled", "index": index - 1},
+                )
+
+        results: list[dict] = []
+        created_members: list[dict] = []
+        for member, guest, registration in zip(
+            [None, *normalized], guests, existing, strict=True
+        ):
+            if registration is not None:
+                result = {
+                    "status": "already_registered",
+                    "registration_id": registration.id,
+                    "guest_id": guest.id,
+                }
+            else:
+                created = _create_registration(
+                    session,
+                    event,
+                    member=member,
+                    guest_id=guest.id if guest is not None else None,
+                    actor=None,
+                    source=source,
+                )
+                created_members.append(created)
+                result = {
+                    "status": "created",
+                    "registration_id": created["registration_id"],
+                    "guest_id": created["guest_id"],
+                }
+            results.append(result)
+
+        if created_members:
+            queue_registration_batch(
+                session,
+                event=event,
+                batch_id=batch_id,
+                source=source,
+                members=created_members,
+            )
+
+    return {
+        "self": results[0],
+        "companions": [
+            {"index": index, **result} for index, result in enumerate(results[1:])
+        ],
+    }
 
 
 def register_web(

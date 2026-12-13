@@ -101,7 +101,7 @@ _PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 SHARED_MESSAGE_TEMPLATES = {
     "bill": (
         "سلام {نام}،\nصورتحساب **«{هشتی}»** آماده است.\n{خلاصه_مالی}\n"
-        "مانده بدهی همین هشتی: {بدهی} تومان\nپرداخت و پیگیری: {لینک_پرداخت}"
+        "مانده بدهی همین هشتی: {بدهی} تومان"
     ),
     "survey": (
         "سلام {نام}،\nخوشحال می‌شویم نظرت را دربارهٔ {هشتی} بدانیم.\n"
@@ -109,7 +109,7 @@ SHARED_MESSAGE_TEMPLATES = {
     ),
     "combined": (
         "سلام {نام}،\nصورتحساب و نظرسنجی {هشتی} آماده است.\n{خلاصه_مالی}\n"
-        "مانده بدهی همین هشتی: {بدهی} تومان\nپرداخت و پیگیری: {لینک_پرداخت}\n"
+        "مانده بدهی همین هشتی: {بدهی} تومان\n"
         "لینک نظرسنجی: {لینک_نظرسنجی}"
     ),
 }
@@ -150,7 +150,6 @@ def _required_message_lines(
             ])
         lines.extend([
             f"مانده بدهی همین هشتی: {_persian_number(finance['debt'])} تومان",
-            f"پرداخت و پیگیری: {followup_url}",
         ])
     if kind in {"survey", "combined"}:
         lines.append(f"لینک نظرسنجی: {event.survey_url}")
@@ -166,7 +165,7 @@ def _render_shared_message(
         raise ValueError("message_template_length_invalid")
     required = {"{نام}", "{هشتی}"}
     if kind in {"bill", "combined"}:
-        required.update({"{خلاصه_مالی}", "{بدهی}", "{لینک_پرداخت}"})
+        required.update({"{خلاصه_مالی}", "{بدهی}"})
     if kind in {"survey", "combined"}:
         required.add("{لینک_نظرسنجی}")
     tokens = re.findall(r"\{[^{}]+\}", text)
@@ -193,7 +192,6 @@ def _render_shared_message(
         "{هشتی}": f"هشتی شماره {_persian_number(event.event_number)}: {event.title}",
         "{خلاصه_مالی}": summary,
         "{بدهی}": _persian_number(finance["debt"]) if finance else "",
-        "{لینک_پرداخت}": followup_url,
         "{لینک_نظرسنجی}": event.survey_url or "",
     }
     rendered = re.sub(r"\{[^{}]+\}", lambda match: values[match.group()], text)
@@ -210,7 +208,7 @@ def _render_editable_message(
         raise ValueError("message_template_length_invalid")
     allowed = {"{نام}", "{هشتی}"}
     if kind == "bill":
-        allowed.update({"{خلاصه_مالی}", "{بدهی}", "{لینک_پرداخت}"})
+        allowed.update({"{خلاصه_مالی}", "{بدهی}"})
     tokens = re.findall(r"\{[^{}]+\}", text)
     free_text = re.sub(r"\{[^{}]+\}", "", text)
     if not set(tokens).issubset(allowed) or "{" in free_text or "}" in free_text:
@@ -225,7 +223,6 @@ def _render_editable_message(
         "{هشتی}": f"هشتی شماره {_persian_number(event.event_number)}: {event.title}",
         "{خلاصه_مالی}": summary,
         "{بدهی}": _persian_number(finance["debt"]) if finance else "",
-        "{لینک_پرداخت}": followup_url,
     }
     rendered = re.sub(r"\{[^{}]+\}", lambda match: values[match.group()], text)
     if channel == "sms":

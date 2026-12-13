@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from test_bot_start_link_handlers import (
     cb_update,
     contact_update,
@@ -21,6 +21,7 @@ from app.models import (
     BotLink,
     BotOutbox,
     Event,
+    EventCharge,
     EventSecretary,
     Guest,
     Location,
@@ -161,9 +162,27 @@ def test_events_list_filtering_empty_state_and_public_detail_with_poster(
     client = RecordingPlatformClient("telegram")
     bot = FlowRunner(factory, client, chat_id=4001)
 
-    # 1) Empty open-events state works without any linked account.
+    with factory() as session, session.begin():
+        viewer = Guest(first_name="بیننده", last_name="هشتی", phone="09120004001")
+        session.add(viewer)
+        session.flush()
+        session.add_all(
+            [
+                Wallet(guest_id=viewer.id, balance=0),
+                BotLink(
+                    platform="telegram",
+                    platform_user_id=4001,
+                    platform_chat_id=4001,
+                    actor_type="guest",
+                    guest_id=viewer.id,
+                    linked_via="share_contact",
+                ),
+            ]
+        )
+
+    # 1) Empty open-events state works for a linked account.
     assert bot.cb("ev:list") == UpdateResult.PROCESSED
-    assert ERROR_MESSAGES["no_open_events"] in client.messages[-1]["text"]
+    assert client.messages[-1]["text"] == ERROR_MESSAGES["no_open_events"]
 
     # 2) Seed open upcoming, closed upcoming, cancelled, historical, and past events.
     tehran_today = datetime.now(ZoneInfo("Asia/Tehran")).date()
@@ -318,7 +337,7 @@ def test_events_list_filtering_empty_state_and_public_detail_with_poster(
     assert ERROR_MESSAGES["event_cancelled"] in client.messages[-1]["text"]
 
 
-def test_individual_registration_share_contact_no_link_and_existing_guest(
+def test_individual_registration_requires_link_and_uses_linked_profile(
     management_environment,  # noqa: F811
 ):
     engine, _ = management_environment
@@ -350,6 +369,7 @@ def test_individual_registration_share_contact_no_link_and_existing_guest(
         ev = Event(
             event_number=201,
             title="هشتی فردی",
+            entry_fee=100_000,
             time_mode="exact",
             event_date=future_date,
             start_time=time(17, 0),
@@ -363,33 +383,31 @@ def test_individual_registration_share_contact_no_link_and_existing_guest(
         existing_guest_id = existing_guest.id
         staff_link_id = staff_link.id
 
-    # Start individual registration without linking account.
+    # Registration is unavailable until the bot account is linked.
     bot.cb(f"rg:single:{event_id}")
-    # Invalid overlong name rejected without advancing state.
-    bot.msg("ا" * 101)
-    assert ERROR_MESSAGES["invalid_registration"] in client.messages[-1]["text"]
+    assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in client.messages[-1]["text"]
+    assert "ev:list" not in inline_callbacks(client.messages[-1])
 
-    # Valid first & last name -> offers Share Contact reply keyboard.
-    bot.msg("نام‌جدید")
-    bot.msg("تست")
-    phone_prompt = client.messages[-1]
-    assert phone_prompt["reply_markup"]["keyboard"][0][0]["request_contact"] is True
+    with factory() as session, session.begin():
+        session.add(
+            BotLink(
+                platform="telegram",
+                platform_user_id=chat_id,
+                platform_chat_id=chat_id,
+                actor_type="guest",
+                guest_id=existing_guest_id,
+                linked_via="share_contact",
+            )
+        )
 
-    # User shares contact (989121112233) -> transitions to REG_REVIEW_GROUP and restores nav kb.
-    bot.contact("989121112233")
-    assert client.messages[-2]["reply_markup"]["is_persistent"] is True
-    review_msg = client.messages[-1]
-    assert "09121112233" in review_msg["text"]
-    sub_cb = _find_cb(review_msg, "rg:sub:")
-    nonce = sub_cb.split(":")[2]
-
-    # Submit registration.
-    bot.cb(sub_cb)
+    # The linked profile is registered immediately; no name or phone is requested again.
+    bot.cb(f"rg:single:{event_id}")
     assert "ثبت‌نام با موفقیت انجام شد" in client.messages[-1]["text"]
     assert "به ربات هشتی خوش اومدی" not in client.messages[-1]["text"]
-    assert "ev:list" in inline_callbacks(client.messages[-1])
+    assert f"st:event:{event_id}" in inline_callbacks(client.messages[-1])
+    assert "mn:home" in inline_callbacks(client.messages[-1])
 
-    # Verify DB invariants: source=telegram, existing name preserved, NO BotLink created, 1 Outbox.
+    # Verify DB invariants: source=telegram, linked identity preserved, and one staff outbox.
     with factory() as session:
         regs = session.scalars(select(Registration).where(Registration.event_id == event_id)).all()
         assert len(regs) == 1
@@ -403,14 +421,13 @@ def test_individual_registration_share_contact_no_link_and_existing_guest(
         assert guest.first_name == "نام‌اصلی"
         assert guest.last_name == "موجود"
 
-        guest_links = session.scalars(select(BotLink).where(BotLink.actor_type == "guest")).all()
-        assert guest_links == []
-
         outboxes = session.scalars(
             select(BotOutbox).where(BotOutbox.event_type == "registration_created")
         ).all()
         assert len(outboxes) == 1
-        assert outboxes[0].dedup_key == f"reg_batch:bot:telegram:{chat_id}:{nonce}:{staff_link_id}"
+        assert outboxes[0].dedup_key == (
+            f"reg_batch:bot:telegram:{chat_id}:self:11:{staff_link_id}"
+        )
 
         conv = session.scalar(
             select(BotConversation).where(
@@ -419,9 +436,9 @@ def test_individual_registration_share_contact_no_link_and_existing_guest(
         )
         assert conv is not None and conv.state == BotState.IDLE
 
-    # Replay / double-click of same rg:sub:{nonce} is rejected cleanly as stale button.
-    bot.cb(sub_cb)
-    assert client.callbacks[-1]["text"] == ERROR_MESSAGES["stale_button"]
+    # Repeating the action is a successful no-op and never creates another registration/outbox.
+    bot.cb(f"rg:single:{event_id}")
+    assert "از قبل ثبت‌نام شده بود" in client.messages[-1]["text"]
     with factory() as session:
         reg_rows = session.scalars(
             select(Registration).where(Registration.event_id == event_id)
@@ -431,6 +448,34 @@ def test_individual_registration_share_contact_no_link_and_existing_guest(
             select(BotOutbox).where(BotOutbox.event_type == "registration_created")
         ).all()
         assert len(outbox_rows) == 1
+
+    # A cancelled registration is never silently reactivated and returns a clear message.
+    with factory() as session, session.begin():
+        registration = session.scalar(
+            select(Registration).where(Registration.event_id == event_id)
+        )
+        assert registration is not None
+        registration.status = "cancelled"
+    bot.cb(f"rg:single:{event_id}")
+    assert ERROR_MESSAGES["registration_cancelled"] in client.messages[-1]["text"]
+    with factory() as session:
+        registration = session.scalar(
+            select(Registration).where(Registration.event_id == event_id)
+        )
+        assert registration is not None and registration.status == "cancelled"
+        assert session.scalar(
+            select(func.count()).select_from(BotOutbox).where(
+                BotOutbox.event_type == "registration_created"
+            )
+        ) == 1
+
+    # A stale click after registration closes is rejected before any write.
+    with factory() as session, session.begin():
+        event = session.get(Event, event_id)
+        assert event is not None
+        event.registration_status = "closed"
+    bot.cb(f"rg:single:{event_id}")
+    assert ERROR_MESSAGES["registration_closed"] in client.messages[-1]["text"]
 
 
 def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
@@ -464,16 +509,31 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
         ev = Event(
             event_number=301,
             title="هشتی گروهی بله",
+            entry_fee=150_000,
             time_mode="exact",
             event_date=future_date,
             start_time=time(16, 0),
             location_mode="tba",
             registration_status="open",
         )
+        self_guest = Guest(first_name="کاربر", last_name="اصلی", phone="09120000001")
         pre_guest = Guest(first_name="تکراری", last_name="قبلی", phone="09120000099")
-        session.add_all([staff_link, ev, pre_guest])
+        session.add_all([staff_link, ev, self_guest, pre_guest])
         session.flush()
-        session.add(Wallet(guest_id=pre_guest.id, balance=0))
+        session.add_all(
+            [
+                Wallet(guest_id=self_guest.id, balance=0),
+                Wallet(guest_id=pre_guest.id, balance=0),
+                BotLink(
+                    platform="bale",
+                    platform_user_id=chat_id,
+                    platform_chat_id=chat_id,
+                    actor_type="guest",
+                    guest_id=self_guest.id,
+                    linked_via="share_contact",
+                ),
+            ]
+        )
         session.add(
             Registration(
                 event_id=ev.id,
@@ -485,9 +545,9 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
         )
         event_id = ev.id
 
-    # 1) Group flow with 3 members -> edit #2 -> delete #3 -> add pre-registered #3 -> submit.
+    # 1) Self is implicit; collect companions, edit/delete, then submit atomically.
     bot.cb(f"rg:group:{event_id}")
-    # Member 1 with invalid phone first, then Persian digits manual phone.
+    # Companion 1 with invalid phone first, then Persian digits manual phone.
     bot.msg("سارا")
     bot.msg("احمدی")
     bot.msg("12345")
@@ -514,14 +574,14 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
     bot.msg("امیررضا")
     bot.msg("ویرایش‌شده")
     bot.msg("09123334422")
-    assert "امیررضا ویرایش‌شده — 09123334422" in client.messages[-1]["text"]
+    assert "امیررضا ویرایش‌شده — ۰۹۱۲۳۳۳۴۴۲۲" in client.messages[-1]["text"]
 
     # Delete member #3 (index 2)
     bot.cb(_find_cb(client.messages[-1], "rg:edit:"))
     bot.cb(_find_cb(client.messages[-1], "rg:del:2:"))
     assert "حذفی" not in client.messages[-1]["text"]
 
-    # Add already-registered member to test partial error handling
+    # An already-registered companion is a successful no-op, not a partial failure.
     bot.cb(_find_cb(client.messages[-1], "rg:add:"))
     bot.msg("مهدی")
     bot.msg("تکراری")
@@ -531,30 +591,45 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
     bot.cb(_find_cb(client.messages[-1], "rg:sub:"))
     result_text = client.messages[-1]["text"]
     assert "به ربات هشتی خوش اومدی" not in result_text
-    assert "ev:list" in inline_callbacks(client.messages[-1])
-    assert "✅ سارا احمدی (09123334401)" in result_text
-    assert "✅ امیررضا ویرایش‌شده (09123334422)" in result_text
-    assert f"❌ مهدی تکراری (09120000099): {ERROR_MESSAGES['already_registered']}" in result_text
+    assert f"st:event:{event_id}" in inline_callbacks(client.messages[-1])
+    assert "رسید فقط برای حساب خودت ثبت می‌شه" in result_text
+    assert "برای انتقال سهم همراهان به دبیر هشتی اطلاع بده" in result_text
+    assert "✅ سارا احمدی (۰۹۱۲۳۳۳۴۴۰۱)" in result_text
+    assert "✅ امیررضا ویرایش‌شده (۰۹۱۲۳۳۳۴۴۲۲)" in result_text
+    assert "✅ مهدی تکراری (۰۹۱۲۰۰۰۰۰۹۹): از قبل ثبت‌نام شده بود." in result_text
+    assert "✅ کاربر اصلی (۰۹۱۲۰۰۰۰۰۰۱)" in result_text
 
-    # Verify DB: 2 new bale registrations + 1 aggregated outbox with ONLY the 2 newly created.
+    # Verify DB: self + 2 new companions are created in one transaction and one batch.
     with factory() as session:
         bale_regs = session.scalars(
             select(Registration).where(
                 Registration.event_id == event_id, Registration.source == "bale"
             )
         ).all()
-        assert len(bale_regs) == 2
+        assert len(bale_regs) == 3
         outboxes = session.scalars(
             select(BotOutbox).where(BotOutbox.event_type == "registration_created")
         ).all()
         assert len(outboxes) == 1
-        assert len(outboxes[0].payload_json["members"]) == 2
+        assert len(outboxes[0].payload_json["members"]) == 3
         assert outboxes[0].payload_json["source"] == "bale"
-        assert outboxes[0].payload_json["active_count"] == 3
+        assert outboxes[0].payload_json["active_count"] == 4
+        assert session.scalar(
+            select(func.count()).select_from(EventCharge).where(
+                EventCharge.type == "entry",
+                EventCharge.amount == 150_000,
+            )
+        ) == 3
 
-    # 2) Verify 10-member cap and cancel flow.
+    # Group payment still belongs to the linked owner and targets this exact event.
+    bot.cb(f"st:event:{event_id}")
+    finance_message = client.messages[-1]
+    assert "ماندهٔ بدهی: ۱۵۰٬۰۰۰ تومان" in finance_message["text"]
+    assert f"py:receipt:{event_id}" in inline_callbacks(finance_message)
+
+    # 2) Verify the site-aligned 20-person total cap (self + 19 companions).
     bot.cb(f"rg:group:{event_id}")
-    for i in range(10):
+    for i in range(19):
         if i > 0:
             bot.cb(_find_cb(client.messages[-1], "rg:add:"))
         bot.msg(f"نفر{i + 1}")
@@ -564,9 +639,9 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
     cap_review = client.messages[-1]
     assert not any(cb.startswith("rg:add:") for cb in inline_callbacks(cap_review))
     cap_nonce = _find_cb(cap_review, "rg:sub:").split(":")[2]
-    # Direct attempt to bypass 10-member cap via crafted callback is blocked.
+    # Direct attempt to bypass the cap via crafted callback is blocked.
     bot.cb(f"rg:add:{cap_nonce}")
-    assert "تا ۱۰ نفر" in (client.callbacks[-1]["text"] or "")
+    assert "تا ۲۰ نفر" in (client.callbacks[-1]["text"] or "")
 
     # Cancel wipes draft cleanly without inserting registrations.
     bot.cb("fl:cancel")
@@ -576,10 +651,10 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
                 Registration.event_id == event_id, Registration.source == "bale"
             )
         ).all()
-        assert len(bale_regs) == 2
+        assert len(bale_regs) == 3
 
     # 3) Expired flow mid-registration notifies flow_expired and resets to IDLE.
-    bot.cb(f"rg:single:{event_id}")
+    bot.cb(f"rg:group:{event_id}")
     with factory() as session, session.begin():
         conv = session.scalar(
             select(BotConversation).where(
@@ -592,7 +667,7 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
     assert any(ERROR_MESSAGES["flow_expired"] in m["text"] for m in client.messages[-2:])
 
     # 4) Event closed mid-flow before submit returns registration_closed and resets to IDLE.
-    bot.cb(f"rg:single:{event_id}")
+    bot.cb(f"rg:group:{event_id}")
     bot.msg("رضا")
     bot.msg("حسینی")
     bot.msg("09127778899")
@@ -603,3 +678,27 @@ def test_group_registration_edit_delete_limit_partial_error_cancel_and_expiry(
         ev_row.registration_status = "closed"
     bot.cb(closing_sub_cb)
     assert ERROR_MESSAGES["registration_closed"] in client.messages[-1]["text"]
+
+    # 5) Event cancellation mid-flow is reported distinctly and leaves no partial group.
+    with factory() as session, session.begin():
+        ev_row = session.get(Event, event_id)
+        assert ev_row is not None
+        ev_row.registration_status = "open"
+    bot.cb(f"rg:group:{event_id}")
+    bot.msg("لغو")
+    bot.msg("میانی")
+    bot.msg("09127778900")
+    cancelled_sub_cb = _find_cb(client.messages[-1], "rg:sub:")
+    with factory() as session, session.begin():
+        ev_row = session.get(Event, event_id)
+        assert ev_row is not None
+        ev_row.is_cancelled = True
+    bot.cb(cancelled_sub_cb)
+    assert ERROR_MESSAGES["event_cancelled"] in client.messages[-1]["text"]
+    with factory() as session:
+        assert session.scalar(
+            select(func.count()).select_from(Registration).where(
+                Registration.event_id == event_id,
+                Registration.source == "bale",
+            )
+        ) == 3

@@ -1,4 +1,4 @@
-"""Handlers for individual and group (up to 10 members) bot event registration."""
+"""Handlers for atomic linked-guest bot event registration."""
 
 import html
 
@@ -6,7 +6,6 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.bot import Platform
-from app.bot.clients.bale import BALE_CAPABILITIES
 from app.bot.clients.base import BotPlatformClient, NormalizedUpdate
 from app.bot.fsm import BotState, locked_conversation
 from app.bot.handlers.common import answer_callback_safely, send_home_menu
@@ -15,8 +14,6 @@ from app.bot.keyboards import (
     cancel_only_keyboard,
     group_edit_members_keyboard,
     group_review_keyboard,
-    persistent_nav_keyboard,
-    share_contact_reply_keyboard,
 )
 from app.bot.messages import (
     ERROR_MESSAGES,
@@ -25,27 +22,37 @@ from app.bot.messages import (
     format_group_registration_result,
     persian_digits,
 )
-from app.models import Event
-from app.schemas.registrations import GroupBody, Member
+from app.models import Event, Guest
+from app.repositories import bot as bot_repo
+from app.schemas.registrations import Member
+from app.services.actor import GuestActorContext, active_bot_guest_context
 from app.services.bot_links import BotLinkError, normalize_contact_phone
-from app.services.registrations import register_public
+from app.services.registrations import register_bot
 
-MAX_GROUP_MEMBERS = 10
-REG_SHARE_CONTACT_BUTTON = "📱 ارسال شمارهٔ خودم"
+MAX_GROUP_MEMBERS = 20
+MAX_COMPANIONS = MAX_GROUP_MEMBERS - 1
 
 
-def _can_offer_share_contact(
-    platform: Platform, *, members: list[dict], edit_index: int | None
-) -> bool:
-    if len(members) > 0 or edit_index is not None:
-        return False
-    return platform == "telegram" or BALE_CAPABILITIES.supports_share_contact_owner
+def _resolve_linked_self(
+    session: Session, *, platform: Platform, platform_user_id: int
+) -> tuple[GuestActorContext | None, Guest | None, str | None]:
+    links = bot_repo.active_links_for_platform_user(session, platform, platform_user_id)
+    guest_link = next((link for link in links if link.actor_type == "guest"), None)
+    if guest_link is None:
+        return None, None, "link_required"
+    context = active_bot_guest_context(session, guest_link)
+    if context is None:
+        return None, None, "account_inactive"
+    guest = session.get(Guest, context.owner_guest_id)
+    if guest is None:
+        return None, None, "account_inactive"
+    return context, guest, None
 
 
 def _can_add_more(mode: str, members: list[dict]) -> bool:
     if mode == "group":
-        return len(members) < MAX_GROUP_MEMBERS
-    return len(members) == 0
+        return len(members) < MAX_COMPANIONS
+    return False
 
 
 def _send_review_summary(
@@ -61,8 +68,9 @@ def _send_review_summary(
         int(payload["event_number"]),
         str(payload["event_title"]),
         members,
+        self_member=dict(payload["self_member"]),
     )
-    if mode == "group" and len(members) >= MAX_GROUP_MEMBERS:
+    if mode == "group" and len(members) >= MAX_COMPANIONS:
         text += f"\n\n👥 فهرست {persian_digits(MAX_GROUP_MEMBERS)} نفره شد؛ حالا می‌تونی ثبتش کنی."
     client.send_message(
         chat_id,
@@ -96,9 +104,9 @@ def _prompt_first_name(
         )
     elif mode == "group":
         text = (
-            f"👥 ثبت‌نام گروهی برای {event_label} "
-            f"(تا {persian_digits(MAX_GROUP_MEMBERS)} نفر)\n\n"
-            f"اول <b>نام کوچک</b> نفر {persian_digits(member_number)} رو بنویس 👇"
+            f"👥 ثبت‌نام خودت و همراهانت برای {event_label} "
+            f"(مجموعاً تا {persian_digits(MAX_GROUP_MEMBERS)} نفر)\n\n"
+            f"<b>نام کوچک</b> همراه {persian_digits(member_number)} رو بنویس 👇"
         )
     else:
         text = (
@@ -107,6 +115,76 @@ def _prompt_first_name(
         )
     client.send_message(
         chat_id, text, reply_markup=cancel_only_keyboard(), parse_mode="HTML"
+    )
+
+
+def _error_code(detail: object) -> str:
+    if isinstance(detail, str):
+        return detail
+    if isinstance(detail, dict) and isinstance(detail.get("code"), str):
+        return str(detail["code"])
+    return "temporary_error"
+
+
+def _send_registration_result(
+    session_factory: sessionmaker[Session],
+    client: BotPlatformClient,
+    *,
+    platform: Platform,
+    chat_id: int,
+    user_id: int,
+    event_id: int,
+    event_number: int,
+    event_title: str,
+    self_member: dict,
+    companions: list[dict],
+    response: dict,
+) -> None:
+    summary_text = format_group_registration_result(
+        event_number,
+        event_title,
+        [self_member, *companions],
+        [
+            {"index": 0, **response["self"]},
+            *[
+                {**item, "index": item["index"] + 1}
+                for item in response["companions"]
+            ],
+        ],
+    )
+    with session_factory() as session:
+        event = session.get(Event, event_id)
+        entry_fee = event.entry_fee if event is not None else 0
+    if entry_fee > 0:
+        summary_text += (
+            "\n\n💳 ثبت‌نام انجام شد؛ می‌تونی الان ورودی خودت رو پرداخت کنی "
+            "یا بعداً برگردی."
+        )
+        if companions:
+            summary_text += (
+                "\nرسید فقط برای حساب خودت ثبت می‌شه. اگر برای همراهانت هم واریز کردی، "
+                "اضافهٔ مبلغ در کیف پولت می‌مونه؛ برای انتقال سهم همراهان به دبیر هشتی "
+                "اطلاع بده."
+            )
+        client.send_message(
+            chat_id,
+            summary_text,
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": "💳 پرداخت ورودی من", "callback_data": f"st:event:{event_id}"}],
+                    [{"text": "بعداً پرداخت می‌کنم", "callback_data": "mn:home"}],
+                ]
+            },
+        )
+        return
+    send_home_menu(
+        session_factory,
+        client,
+        platform=platform,
+        chat_id=chat_id,
+        user_id=user_id,
+        prefix=summary_text,
+        include_welcome=False,
     )
 
 
@@ -135,6 +213,9 @@ def _handle_callback(
         event_id = int(parts[2])
         with session_factory() as session:
             detail, _, error_code = load_open_event_for_bot(session, event_id)
+            context, self_guest, link_error = _resolve_linked_self(
+                session, platform=platform, platform_user_id=user_id
+            )
         if error_code is not None or detail is None:
             answer_callback_safely(client, update.callback_query_id)
             send_home_menu(
@@ -149,6 +230,68 @@ def _handle_callback(
             )
             return True
 
+        if link_error is not None or context is None or self_guest is None:
+            answer_callback_safely(client, update.callback_query_id)
+            send_home_menu(
+                session_factory,
+                client,
+                platform=platform,
+                chat_id=chat_id,
+                user_id=user_id,
+                prefix=ERROR_MESSAGES.get(
+                    link_error or "link_required", ERROR_MESSAGES["link_required"]
+                ),
+            )
+            return True
+
+        self_member = {
+            "first_name": self_guest.first_name,
+            "last_name": self_guest.last_name,
+            "phone": self_guest.phone,
+        }
+        if mode == "single":
+            try:
+                with session_factory() as reg_session:
+                    response = register_bot(
+                        reg_session,
+                        event_id,
+                        [],
+                        context,
+                        source=platform,
+                        batch_id=f"bot:{platform}:{chat_id}:self:{update.update_id}",
+                    )
+            except HTTPException as error:
+                answer_callback_safely(client, update.callback_query_id)
+                send_home_menu(
+                    session_factory,
+                    client,
+                    platform=platform,
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    prefix=ERROR_MESSAGES.get(
+                        _error_code(error.detail), ERROR_MESSAGES["temporary_error"]
+                    ),
+                    include_welcome=False,
+                )
+                return True
+            with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
+                h.reset_to_idle()
+            answer_callback_safely(client, update.callback_query_id)
+            _send_registration_result(
+                session_factory,
+                client,
+                platform=platform,
+                chat_id=chat_id,
+                user_id=user_id,
+                event_id=event_id,
+                event_number=int(detail["event_number"]),
+                event_title=str(detail["title"]),
+                self_member=self_member,
+                companions=[],
+                response=response,
+            )
+            return True
+
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             h.set_state(
                 BotState.REG_FIRST_NAME,
@@ -157,6 +300,7 @@ def _handle_callback(
                     "event_number": detail["event_number"],
                     "event_title": detail["title"],
                     "mode": mode,
+                    "self_member": self_member,
                     "members": [],
                     "draft": {},
                     "edit_index": None,
@@ -325,7 +469,7 @@ def _handle_callback(
         nonce = parts[2]
         stale = False
         error_code: str | None = None
-        result_payload: tuple[int, str, list[dict], list[dict]] | None = None
+        result_payload: tuple[int, str, dict, list[dict], dict] | None = None
 
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             if h.state != BotState.REG_REVIEW_GROUP or not h.verify_nonce(nonce):
@@ -333,38 +477,48 @@ def _handle_callback(
             else:
                 payload = h.payload
                 members = list(payload.get("members") or [])
-                if not members or len(members) > MAX_GROUP_MEMBERS:
+                if not members or len(members) > MAX_COMPANIONS:
                     stale = True
                 else:
                     event_id = int(payload["event_id"])
                     event_number = int(payload["event_number"])
                     event_title = str(payload["event_title"])
                     batch_id = f"bot:{platform}:{chat_id}:{nonce}"
-                    group_body = GroupBody(
-                        members=[
-                            Member(
-                                first_name=str(member["first_name"]),
-                                last_name=str(member["last_name"]),
-                                phone=str(member["phone"]),
-                            )
-                            for member in members
-                        ]
-                    )
                     try:
                         with session_factory() as reg_session:
-                            response = register_public(
+                            context, self_guest, link_error = _resolve_linked_self(
+                                reg_session,
+                                platform=platform,
+                                platform_user_id=user_id,
+                            )
+                            if link_error is not None or context is None or self_guest is None:
+                                raise HTTPException(
+                                    status_code=403, detail=link_error or "link_required"
+                                )
+                            response = register_bot(
                                 reg_session,
                                 event_id,
-                                group_body,
+                                [
+                                    Member(
+                                        first_name=str(member["first_name"]),
+                                        last_name=str(member["last_name"]),
+                                        phone=str(member["phone"]),
+                                    )
+                                    for member in members
+                                ],
+                                context,
                                 source=platform,
                                 batch_id=batch_id,
                             )
-                        result_payload = (event_number, event_title, members, response["results"])
-                    except HTTPException as error:
-                        detail = (
-                            error.detail if isinstance(error.detail, str) else "temporary_error"
+                        result_payload = (
+                            event_number,
+                            event_title,
+                            dict(payload["self_member"]),
+                            members,
+                            response,
                         )
-                        error_code = detail
+                    except HTTPException as error:
+                        error_code = _error_code(error.detail)
                     h.reset_to_idle()
 
         if stale:
@@ -384,35 +538,18 @@ def _handle_callback(
             return True
 
         assert result_payload is not None
-        summary_text = format_group_registration_result(*result_payload)
-        with session_factory() as session:
-            event = session.get(Event, event_id)
-            entry_fee = event.entry_fee if event is not None else 0
-        if entry_fee > 0 and any(
-            row["status"] in {"created", "already_registered"} for row in result_payload[3]
-        ):
-            summary_text += (
-                "\n\n💳 ثبت‌نامت انجام شد؛ می‌تونی الان ورودی خودت رو پرداخت کنی یا بعداً برگردی."
-            )
-            if len(result_payload[2]) > 1:
-                summary_text += (
-                    "\nرسید فقط برای حساب خودت ثبت می‌شه. اگر برای همراهت هم واریز کردی، "
-                    "اضافهٔ مبلغ در کیف پولت می‌مونه؛ به دبیر بگو سهم همراهت رو از کیف پول تو "
-                    "کم و به کیف پول او اضافه کنه و تسویه‌اش رو انجام بده."
-                )
-            client.send_message(chat_id, summary_text, reply_markup={"inline_keyboard": [
-                [{"text": "💳 پرداخت ورودی من", "callback_data": f"st:event:{event_id}"}],
-                [{"text": "بعداً پرداخت می‌کنم", "callback_data": "mn:home"}],
-            ]})
-            return True
-        send_home_menu(
+        _send_registration_result(
             session_factory,
             client,
             platform=platform,
             chat_id=chat_id,
             user_id=user_id,
-            prefix=summary_text,
-            include_welcome=False,
+            event_id=event_id,
+            event_number=result_payload[0],
+            event_title=result_payload[1],
+            self_member=result_payload[2],
+            companions=result_payload[3],
+            response=result_payload[4],
         )
         return True
 
@@ -434,7 +571,6 @@ def _handle_message(
 
     with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
         state = h.state
-        payload = h.payload
 
     if state == BotState.REG_FIRST_NAME:
         if not text or len(text) > 100:
@@ -468,7 +604,6 @@ def _handle_message(
                 reply_markup=cancel_only_keyboard(),
             )
             return True
-        offer_contact = False
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             if h.state != BotState.REG_LAST_NAME:
                 return True
@@ -476,53 +611,32 @@ def _handle_message(
             draft = dict(updated.get("draft") or {})
             draft["last_name"] = text
             updated["draft"] = draft
-            members = list(updated.get("members") or [])
-            edit_index = updated.get("edit_index")
-            offer_contact = _can_offer_share_contact(
-                platform, members=members, edit_index=edit_index
-            )
-            updated["has_reply_keyboard"] = offer_contact
+            updated["has_reply_keyboard"] = False
             h.set_state(BotState.REG_PHONE, updated)
-        if offer_contact:
-            client.send_message(
-                chat_id,
-                "حالا شمارهٔ موبایل رو بنویس (مثل ۰۹۱۲۳۴۵۶۷۸۹) یا دکمهٔ "
-                f"«{REG_SHARE_CONTACT_BUTTON}» رو بزن 👇",
-                reply_markup=share_contact_reply_keyboard(REG_SHARE_CONTACT_BUTTON),
-            )
-        else:
-            client.send_message(
-                chat_id,
-                "شمارهٔ موبایل این نفر رو بنویس؛ مثلاً ۰۹۱۲۳۴۵۶۷۸۹ 👇",
-                reply_markup=cancel_only_keyboard(),
-            )
+        client.send_message(
+            chat_id,
+            "شمارهٔ موبایل این همراه رو بنویس؛ مثلاً ۰۹۱۲۳۴۵۶۷۸۹ 👇",
+            reply_markup=cancel_only_keyboard(),
+        )
         return True
 
     if state == BotState.REG_PHONE:
         raw_phone = update.contact.phone_number if update.contact is not None else text
-        has_reply_keyboard = bool(payload.get("has_reply_keyboard"))
         if not raw_phone:
-            markup = (
-                share_contact_reply_keyboard(REG_SHARE_CONTACT_BUTTON)
-                if has_reply_keyboard
-                else cancel_only_keyboard()
+            client.send_message(
+                chat_id, ERROR_MESSAGES["invalid_phone"], reply_markup=cancel_only_keyboard()
             )
-            client.send_message(chat_id, ERROR_MESSAGES["invalid_phone"], reply_markup=markup)
             return True
         try:
             normalized_phone = normalize_contact_phone(raw_phone)
         except BotLinkError:
-            markup = (
-                share_contact_reply_keyboard(REG_SHARE_CONTACT_BUTTON)
-                if has_reply_keyboard
-                else cancel_only_keyboard()
+            client.send_message(
+                chat_id, ERROR_MESSAGES["invalid_phone"], reply_markup=cancel_only_keyboard()
             )
-            client.send_message(chat_id, ERROR_MESSAGES["invalid_phone"], reply_markup=markup)
             return True
 
         review_payload: dict | None = None
         new_nonce: str | None = None
-        remove_kb = False
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             if h.state != BotState.REG_PHONE:
                 return True
@@ -530,7 +644,6 @@ def _handle_message(
             draft = dict(updated.get("draft") or {})
             members = list(updated.get("members") or [])
             edit_index = updated.get("edit_index")
-            remove_kb = bool(updated.get("has_reply_keyboard")) or update.contact is not None
             member_entry = {
                 "first_name": str(draft.get("first_name") or ""),
                 "last_name": str(draft.get("last_name") or ""),
@@ -547,10 +660,6 @@ def _handle_message(
             new_nonce = h.set_state(BotState.REG_REVIEW_GROUP, updated, generate_nonce=True)
             review_payload = updated
 
-        if remove_kb:
-            client.send_message(
-                chat_id, "شماره ثبت شد ✅", reply_markup=persistent_nav_keyboard()
-            )
         assert review_payload is not None and new_nonce is not None
         _send_review_summary(client, chat_id=chat_id, payload=review_payload, nonce=new_nonce)
         return True

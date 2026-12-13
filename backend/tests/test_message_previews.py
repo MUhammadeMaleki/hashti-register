@@ -131,7 +131,8 @@ def test_message_preview_personalizes_three_kinds_without_sending(management_env
         }
         assert "۱۲۰ تومان" in bill["body_text"]
         assert "هشتی شماره ۱۲" in bill["body_text"]
-        assert f"{settings.public_origin}/events/{event_id}?payment=1" in bill["body_text"]
+        assert "پرداخت و پیگیری" not in bill["body_text"]
+        assert settings.public_origin not in bill["body_text"]
         assert "جزئیات محرمانهٔ سفارش" not in bill["body_text"]
         assert "جمع هزینه" not in bill["body_text"]  # SMS is concise
         assert bill["sms_multipart_warning"] is True
@@ -200,7 +201,6 @@ def test_shared_template_personalizes_recipients_and_preserves_facts(management_
 
         for bad in (
             edited.replace("{بدهی}", ""),
-            edited.replace("{لینک_پرداخت}", "https://elsewhere.example.org"),
             edited + "\nبرای نفر دیگر ۲۰۰ تومان",
         ):
             response = client.post(url, headers=headers, json={

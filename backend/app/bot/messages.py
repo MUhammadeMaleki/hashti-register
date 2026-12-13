@@ -49,6 +49,11 @@ ERROR_MESSAGES = {
     "registration_closed": "ثبت‌نام این هشتی بسته شده.",
     "event_cancelled": "این هشتی لغو شده.",
     "already_registered": "این شماره قبلاً برای این هشتی ثبت‌نام شده.",
+    "registration_cancelled": (
+        "این ثبت‌نام قبلاً لغو شده و خودکار فعال نمی‌شه؛ با دبیر هشتی هماهنگ کن."
+    ),
+    "duplicate_member": "یک شماره در فهرست ثبت‌نام تکرار شده.",
+    "too_many_members": "تعداد افراد این ثبت‌نام بیشتر از حد مجازه.",
     "invalid_registration": "نام یا نام خانوادگی درست وارد نشده؛ یک بار دیگه امتحان کن.",
     "invalid_phone": "شماره موبایل درست نیست. لطفاً شماره‌ای مثل ۰۹۱۲۳۴۵۶۷۸۹ بفرست.",
     "contact_owner_mismatch": (
@@ -227,6 +232,15 @@ def format_welcome_message(*, is_guest_linked: bool, is_staff_linked: bool) -> s
     return "\n".join(lines)
 
 
+def format_onboarding_message() -> str:
+    return (
+        "سلام! به ربات هشتی خوش اومدی 👋🌱\n\n"
+        "برای شروع، شمارهٔ خودت رو با دکمهٔ پایین بفرست تا حسابت رو توی سایت هشتی "
+        "پیدا کنیم. 📱\n\n"
+        "🔒 شماره‌ات فقط برای شناسایی حساب هشتی‌نشینی تو استفاده می‌شه."
+    )
+
+
 def format_help_message(
     *,
     platform: str,
@@ -241,8 +255,7 @@ def format_help_message(
     lines = [
         "❓ راهنمای استفاده از ربات هشتی:",
         "",
-        "• 📅 هشتی‌های آینده: مشاهده و ثبت‌نام فردی یا گروهی (تا ۱۰ نفر) "
-        "بدون نیاز به اتصال حساب.",
+        "• 📅 هشتی‌های آینده: مشاهده و ثبت‌نام خودت یا خودت و همراهانت (در مجموع تا ۲۰ نفر).",
         f"• 🔗 اتصال حساب: برای ثبت رسید، دیدن وضعیت مالی و تسویه، حساب هشتی‌نشینی‌ات رو با "
         f"{link_hint} وصل کن.",
         "• 💳 شارژ کیف پول: رسید واریزت رو بفرست؛ بعد از تأیید، اعتبارت اضافه می‌شه "
@@ -264,17 +277,29 @@ def format_help_message(
     return "\n".join(lines)
 
 
-def format_group_draft_summary(event_number: int, event_title: str, members: list[dict]) -> str:
+def format_group_draft_summary(
+    event_number: int,
+    event_title: str,
+    members: list[dict],
+    *,
+    self_member: dict | None = None,
+) -> str:
     lines = [
         f"📝 فهرست ثبت‌نام {format_event_label(event_number)}"
         f" — {persian_digits(event_title)}"
     ]
+    if self_member is not None:
+        self_name = f"{self_member['first_name']} {self_member['last_name']}".strip()
+        lines.append(f"خودت: {self_name} — {persian_digits(self_member['phone'])}")
+        lines.append("\nهمراهان:")
     if not members:
-        lines.append("هنوز کسی توی فهرست نیست. نفر اول رو اضافه کن 👇")
+        lines.append("هنوز همراهی اضافه نکردی.")
     else:
         for index, member in enumerate(members, start=1):
             full_name = f"{member['first_name']} {member['last_name']}".strip()
-            lines.append(f"{persian_digits(index)}. {full_name} — {member['phone']}")
+            lines.append(
+                f"{persian_digits(index)}. {full_name} — {persian_digits(member['phone'])}"
+            )
         lines.append("\nهمه‌چیز درسته؟ ثبت نهایی رو بزن؛ اگر نه، فهرست رو ویرایش کن 👇")
     return "\n".join(lines)
 
@@ -290,13 +315,16 @@ def format_group_registration_result(
         idx = item["index"]
         member = members[idx]
         full_name = f"{member['first_name']} {member['last_name']}".strip()
+        phone = persian_digits(member["phone"])
         if item["status"] == "created":
-            lines.append(f"✅ {full_name} ({member['phone']}): ثبت‌نام با موفقیت انجام شد.")
+            lines.append(f"✅ {full_name} ({phone}): ثبت‌نام با موفقیت انجام شد.")
+        elif item["status"] == "already_registered":
+            lines.append(f"✅ {full_name} ({phone}): از قبل ثبت‌نام شده بود.")
         else:
             reason = ERROR_MESSAGES.get(item.get("code", ""), "خطا در ثبت‌نام")
-            lines.append(f"❌ {full_name} ({member['phone']}): {reason}")
-    lines.append("\nبرای هشتی‌نشینی آماده‌ایم! 🌱" if all(
-        item["status"] == "created" for item in results
+            lines.append(f"❌ {full_name} ({phone}): {reason}")
+    lines.append("\nتو هشتی می‌بینیمت ☕" if all(
+        item["status"] in {"created", "already_registered"} for item in results
     ) else "\nموارد ناموفق رو بررسی کن و اگر خواستی دوباره تلاش کن.")
     return "\n".join(lines)
 

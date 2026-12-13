@@ -173,7 +173,7 @@ def test_payment_submit_end_to_end_image_private_storage_no_web_account_and_outb
 
     # 1) Unlinked user cannot submit payment.
     assert bot.cb("py:start") == UpdateResult.PROCESSED
-    assert ERROR_MESSAGES["link_required"] in client.messages[-1]["text"]
+    assert "شمارهٔ خودت رو با دکمهٔ پایین بفرست" in client.messages[-1]["text"]
 
     # 2) Seed linked guest WITHOUT GuestAccount, settings, staff link, and 3 events.
     with factory() as session, session.begin():

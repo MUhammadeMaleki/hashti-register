@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.bot import Platform
 from app.bot.clients.base import BotPlatformClient
-from app.bot.fsm import locked_conversation
-from app.bot.keyboards import main_menu_keyboard
-from app.bot.messages import format_welcome_message
+from app.bot.fsm import BotState, locked_conversation
+from app.bot.keyboards import main_menu_keyboard, share_contact_reply_keyboard
+from app.bot.messages import format_onboarding_message, format_welcome_message
 from app.repositories import auth as auth_repo
 from app.repositories import guests as guests_repo
 from app.repositories import users as users_repo
@@ -74,9 +74,25 @@ def send_home_menu(
     is_guest, is_staff, _, _ = live_role_flags(
         session_factory, platform=platform, platform_user_id=user_id
     )
-    welcome = format_welcome_message(is_guest_linked=is_guest, is_staff_linked=is_staff)
+    welcome = (
+        format_welcome_message(is_guest_linked=True, is_staff_linked=is_staff)
+        if is_guest
+        else format_onboarding_message()
+    )
     text = f"{prefix}\n\n{welcome}" if prefix and include_welcome else prefix or welcome
-    markup = main_menu_keyboard(is_guest_linked=is_guest, is_staff_linked=is_staff)
+    if is_guest:
+        markup = main_menu_keyboard(is_guest_linked=True, is_staff_linked=is_staff)
+    else:
+        if session_factory is not None:
+            with locked_conversation(
+                session_factory, platform=platform, chat_id=chat_id
+            ) as (_, h):
+                payment_return = h.payload.get("payment_return")
+                h.set_state(
+                    BotState.LINK_AWAIT_CONTACT,
+                    {"payment_return": payment_return} if payment_return else {},
+                )
+        markup = share_contact_reply_keyboard()
     if is_guest:
         with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
             continuation = h.payload.get("payment_return")

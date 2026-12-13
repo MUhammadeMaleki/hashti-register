@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.bot import Platform
@@ -68,6 +69,7 @@ class LinkResult:
     link: BotLinkView | None = None
     replaced_link_id: int | None = None
     phone: str | None = None
+    created_guest: bool = False
 
 
 @dataclass(frozen=True)
@@ -637,6 +639,14 @@ def link_guest_by_share_contact(
     phone = normalize_contact_phone(contact_phone)
 
     with session.begin():
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"bot-link:{validated_platform}:{platform_user_id}"},
+        )
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"guest-phone:{phone}"},
+        )
         existing_platform_link = bot_repo.active_link_for_platform_user(
             session, validated_platform, platform_user_id, "guest", lock=True
         )
@@ -703,11 +713,20 @@ def create_and_link_new_guest(
         raise BotLinkError("invalid_guest_name", 422)
 
     with session.begin():
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"bot-link:{validated_platform}:{platform_user_id}"},
+        )
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"guest-phone:{normalized_phone}"},
+        )
         existing_platform_link = bot_repo.active_link_for_platform_user(
             session, validated_platform, platform_user_id, "guest", lock=True
         )
         guest = guests_repo.guest_by_phone(session, normalized_phone, lock=True)
-        if guest is None:
+        created_guest = guest is None
+        if created_guest:
             if existing_platform_link is not None:
                 raise BotLinkError("platform_account_already_linked", 409)
             guest = Guest(
@@ -754,7 +773,12 @@ def create_and_link_new_guest(
             actor_type="bot_guest",
             actor_id=guest.id,
         )
-        return LinkResult(status="linked", link=_to_link_view(new_link), phone=normalized_phone)
+        return LinkResult(
+            status="linked",
+            link=_to_link_view(new_link),
+            phone=normalized_phone,
+            created_guest=created_guest,
+        )
 
 
 def unlink_by_platform_user(
