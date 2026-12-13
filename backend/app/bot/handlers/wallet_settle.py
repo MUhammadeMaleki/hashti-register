@@ -23,6 +23,7 @@ from app.repositories import finance as finance_repo
 from app.repositories import payments as payments_repo
 from app.services.actor import GuestActorContext, active_bot_guest_context
 from app.services.finance import FinanceError, registration_finance
+from app.services.public import get_public_settings
 from app.services.settlements import settle_registration
 
 RECENT_RECEIPTS_LIMIT = 5
@@ -228,8 +229,10 @@ def _handle_callback(
                 balance, detail = _load_guest_registration_detail(
                     session, guest_id=actor.owner_guest_id, registration_id=registration_id
                 )
+                public_settings = get_public_settings(session)
             else:
                 balance, detail = 0, None
+                public_settings = {}
 
         if err_code is not None:
             with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
@@ -289,12 +292,18 @@ def _handle_callback(
                 h.reset_to_idle()
 
         answer_callback_safely(client, update.callback_query_id)
-        text = format_registration_finance_detail(balance=balance, reg=detail)
+        text = format_registration_finance_detail(
+            balance=balance,
+            reg=detail,
+            card_number=public_settings.get("card_number"),
+            card_holder=public_settings.get("account_holder"),
+        )
         if not can_settle and int(detail["debt"]) > 0:
             text += "\nبرای ثبت‌نام یا هشتیِ لغوشده نمی‌شه تسویه انجام داد."
         client.send_message(
             chat_id,
             text,
+            parse_mode="HTML",
             reply_markup=settle_confirm_keyboard(
                 registration_id, nonce, payable_amount=payable,
                 event_id=detail["event_id"] if can_settle and int(detail["debt"]) > 0 else None,

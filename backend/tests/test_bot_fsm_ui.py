@@ -210,9 +210,11 @@ def test_persian_messages_jalali_dates_and_keyboard_callback_limits():
     )
     assert "✅" in res_text
     assert "تو هشتی می‌بینیمت ☕" in res_text
-    assert "۶۰۳۷" in format_card_payment_instructions(
+    card_instructions = format_card_payment_instructions(
         card_number="6037-9911", card_holder="هشتی", event_number=42, event_title="شب شعر"
     )
+    assert "<code>6037-9911</code>" in card_instructions
+    assert "💳 شماره کارت هشتی" in card_instructions
     overview = format_wallet_overview(
         balance=100000,
         registrations=[
@@ -229,6 +231,8 @@ def test_persian_messages_jalali_dates_and_keyboard_callback_limits():
     assert "۱۰۰٬۰۰۰ تومان" in overview and "حاضر" in overview
     fin_detail = format_registration_finance_detail(
         balance=100000,
+        card_number="6037991122223333",
+        card_holder="محمد ملکی",
         reg={
             "event_number": 42,
             "event_title": "شب شعر",
@@ -242,6 +246,8 @@ def test_persian_messages_jalali_dates_and_keyboard_callback_limits():
         },
     )
     assert "حداکثر مبلغ قابل تسویه از کیف پول: ۱۰۰٬۰۰۰ تومان" in fin_detail
+    assert "<code>6037991122223333</code>" in fin_detail
+    assert "👤 به نام: محمد ملکی" in fin_detail
     detail_kb = event_detail_keyboard(99)["inline_keyboard"]
     assert detail_kb[0][0]["text"] == "👤 فقط خودم"
     assert detail_kb[0][1]["text"] == "👥 خودم و همراهانم"

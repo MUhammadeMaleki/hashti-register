@@ -2,6 +2,7 @@
 
 import re
 from datetime import date, time
+from html import escape
 
 from persiantools.jdatetime import JalaliDate
 
@@ -334,12 +335,16 @@ def format_card_payment_instructions(
     event_number: int | None = None, event_title: str = ""
 ) -> str:
     lines = [
-        (f"💳 ثبت رسید برای {format_event_label(event_number)} — {persian_digits(event_title)}"
+        (f"💳 ثبت رسید برای {format_event_label(event_number)} — "
+         f"{escape(persian_digits(event_title))}"
          if event_number is not None else "💳 شارژ مستقل کیف پول")
     ]
     if card_number or card_holder:
-        lines.append(f"شماره کارت هشتی: {persian_digits(card_number) if card_number else '—'}")
-        lines.append(f"به نام: {card_holder or '—'}")
+        lines.append(
+            f"💳 شماره کارت هشتی: <code>{escape(card_number.strip())}</code>"
+            if card_number else "💳 شماره کارت هشتی: —"
+        )
+        lines.append(f"👤 به نام: {escape(card_holder.strip()) if card_holder else '—'}")
     lines.append(
         "بعد از تأیید، تا سقف مبلغ رسید از بدهی همین هشتی کم می‌شه؛ اضافه‌اش در کیف پولت می‌مونه."
         if event_number is not None else
@@ -366,13 +371,16 @@ def format_wallet_overview(*, balance: int, registrations: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def format_registration_finance_detail(*, balance: int, reg: dict) -> str:
+def format_registration_finance_detail(
+    *, balance: int, reg: dict, card_number: str | None = None,
+    card_holder: str | None = None,
+) -> str:
     debt = int(reg["debt"])
     can_settle = reg["status"] == "active" and not reg.get("is_cancelled")
     payable = min(debt, balance) if can_settle else 0
     lines = [
         f"👛 وضعیت مالی {format_event_label(int(reg['event_number']))}"
-        f" — {persian_digits(str(reg['event_title']))}",
+        f" — {escape(persian_digits(str(reg['event_title'])))}",
         f"وضعیت ثبت‌نام: {REGISTRATION_STATUS_LABELS.get(reg['status'], reg['status'])}",
         f"وضعیت حضور: {ATTENDANCE_LABELS.get(reg['attendance'], reg['attendance'])}",
         f"مجموع هزینه‌های فعال: {format_toman(int(reg['active_charges']))}",
@@ -381,6 +389,14 @@ def format_registration_finance_detail(*, balance: int, reg: dict) -> str:
         f"ماندهٔ بدهی: {format_toman(debt)}",
         f"موجودی کیف پول: {format_toman(balance)}",
     ]
+    if card_number or card_holder:
+        lines.extend([
+            (
+                f"\n💳 شماره کارت هشتی: <code>{escape(card_number.strip())}</code>"
+                if card_number else "\n💳 شماره کارت هشتی: —"
+            ),
+            f"👤 به نام: {escape(card_holder.strip()) if card_holder else '—'}",
+        ])
     if payable > 0:
         lines.append(f"حداکثر مبلغ قابل تسویه از کیف پول: {format_toman(payable)}")
     elif debt == 0:

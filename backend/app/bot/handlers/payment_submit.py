@@ -190,7 +190,7 @@ def _handle_callback(
             h.set_state(BotState.PAY_AMOUNT, {"event_id": None})
         client.send_message(chat_id, format_card_payment_instructions(
             card_number=settings.get("card_number"), card_holder=settings.get("account_holder"),
-        ), reply_markup=cancel_only_keyboard())
+        ), reply_markup=cancel_only_keyboard(), parse_mode="HTML")
         return True
 
     if data == "py:start":
@@ -269,7 +269,9 @@ def _handle_callback(
             event_number=chosen["event_number"],
             event_title=chosen["event_title"],
         )
-        client.send_message(chat_id, instructions, reply_markup=cancel_only_keyboard())
+        client.send_message(
+            chat_id, instructions, reply_markup=cancel_only_keyboard(), parse_mode="HTML"
+        )
         return True
 
     # Final idempotent submit: py:ok:{nonce}

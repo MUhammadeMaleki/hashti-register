@@ -269,7 +269,8 @@ def test_payment_submit_end_to_end_image_private_storage_no_web_account_and_outb
     # 4) Select event -> displays card number & account holder from Settings.
     assert bot.cb(f"py:ev:{event_id}") == UpdateResult.PROCESSED
     card_msg = client.messages[-1]["text"]
-    assert "۶۰۳۷-۹۹۱۱-۲۲۲۲-۳۳۳۳" in card_msg
+    assert "<code>6037-9911-2222-3333</code>" in card_msg
+    assert client.messages[-1]["parse_mode"] == "HTML"
     assert "مجموعه فرهنگی هشتی" in card_msg
 
     # 5) Invalid amounts rejected; Persian comma-separated amount accepted.
