@@ -42,6 +42,7 @@ def auth_environment(postgres_engine):
             argon2_memory_cost=8192,
             argon2_time_cost=1,
             argon2_parallelism=1,
+            otp_enabled=False,
         )
         yield engine, settings
     finally:

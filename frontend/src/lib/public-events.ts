@@ -1,4 +1,5 @@
 import { formatJalali, formatToman, persianDigits } from "@/lib/format";
+import type { EventGalleryImage, EventRelatedItem, EventReport, EventVideo } from "@/lib/events";
 
 export type PublicEvent = {
   id: number; event_number: number; title: string; poster_url: string | null;
@@ -9,6 +10,8 @@ export type PublicEvent = {
   location: { title: string; address: string; map_link: string | null } | null;
   hosts: string | null; entry_fee: number; public_note: string | null;
   registration_status: "open" | "closed";
+  content?: { report: EventReport; video: EventVideo; gallery: EventGalleryImage[];
+    related: EventRelatedItem[] };
 };
 
 export type PublicSettings = {

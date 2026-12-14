@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicRegistrationForm } from "@/components/public-registration-form";
+import { EventReportSection } from "@/components/events/event-report-section";
+import { EventVideoSection } from "@/components/events/event-video-section";
+import { EventGallerySection } from "@/components/events/event-gallery-section";
+import { EventRelatedSection } from "@/components/events/event-related-section";
 import { eventFee, eventPlace, eventTime, publicEvents, safeExternalUrl } from "@/lib/public-events";
 
 export default async function EventDetails({ params }: { params: Promise<{ id: string }> }) {
@@ -86,6 +90,10 @@ export default async function EventDetails({ params }: { params: Promise<{ id: s
           </section>}
         </div>
       </div>
+      <EventReportSection eventNumber={event.event_number} report={event.content?.report} />
+      <EventVideoSection video={event.content?.video} />
+      <EventGallerySection images={event.content?.gallery} />
+      <EventRelatedSection items={event.content?.related} />
     </article>
   </>;
 }

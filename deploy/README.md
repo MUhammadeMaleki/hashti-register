@@ -18,7 +18,7 @@
 ## پیش‌نیاز و جداسازی
 
 - یک کاربر سیستمی بدون دسترسی login به نام `hashti`، پوشهٔ releaseهای جدا در `/srv/hashti/releases/` و symlink اتمیک `/srv/hashti/current` بسازید. release و کد برای کاربر سرویس خواندنی ولی جز مسیر cache، غیرقابل‌نوشتن باشند.
-- `/var/lib/hashti/uploads/{receipts,posters}` را خارج از release بسازید؛ مالک `hashti` و مجوز پوشه‌ها `0700` باشد. Nginx هرگز این مسیر را با `alias` یا `root` سرو نکند. رسید فقط از API مجوزدار خوانده می‌شود.
+- `/var/lib/hashti/uploads/{receipts,posters,event-content}` را خارج از release بسازید؛ مالک `hashti` و مجوز پوشه‌ها `0700` باشد. Nginx هرگز این مسیر را با `alias` یا `root` سرو نکند. رسید فقط از API مجوزدار و تصاویر محتوا از API عمومی با بررسی هشتی فعال خوانده می‌شوند.
 - `deploy/env.example` را با مقادیر واقعی در `/etc/hashti/hashti.env` قرار دهید (`root:hashti`، مجوز `0640`). `HASHTI_AUTH_SECRET` باید ۶۴ رقم hex تصادفی باشد. فایل env و رمز دیتابیس در Git یا backup عمومی قرار نگیرند. `HASHTI_UPLOADS_DIR` باید مسیر مطلق مشترک بین releaseها باشد.
 - PostgreSQL فقط روی loopback یا شبکهٔ خصوصی گوش کند؛ پورت ۵۴۳۲ در firewall عمومی بسته، `pg_hba.conf` محدود به نقش/دیتابیس لازم و SCRAM باشد. نقش API حداقل دسترسی لازم را داشته باشد؛ نقش backup جداگانه و اتصال `pg_dump` با `PGPASSFILE` خصوصی تنظیم شود.
 - TLS و دامنه را قبل از فعال‌سازی آماده کنید. `HASHTI_PUBLIC_ORIGIN` دقیقاً همان origin عمومی HTTPS باشد؛ CORS باز نکنید. فایل `nginx.conf.example` در context `http` نصب و دامنه/مسیر گواهی جایگزین شود. `nginx -t` باید موفق باشد. اگر پشت CDN هستید، `real_ip` را فقط برای IPهای معتبر CDN تنظیم کنید تا rate limit با IP واقعی کار کند.

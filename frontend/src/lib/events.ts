@@ -1,6 +1,30 @@
 import { api } from "@/lib/api";
 
 export type Secretary = { id: number; full_name: string; is_active?: boolean };
+export type ReportSpan = { text: string; marks: Array<"bold" | "highlight"> };
+export type ReportBlock = { type: "paragraph" | "heading" | "quote"; content: ReportSpan[] };
+export type ReportDocument = { blocks: ReportBlock[] };
+export type EventReport = {
+  title: string | null; document: ReportDocument | null; audio_url: string | null;
+};
+export type ExecutiveReportItem = {
+  text: string; quality: "desirable" | "average" | "undesirable" | null;
+};
+export type ExecutiveReport = {
+  media_execution: ExecutiveReportItem;
+  media_playback: ExecutiveReportItem;
+  participants_quality: ExecutiveReportItem;
+  conversation_quality: ExecutiveReportItem;
+  cafe_quality: ExecutiveReportItem;
+};
+export type EventVideo = {
+  title: string | null; summary: string | null; image_url: string | null;
+  duration_seconds: number | null; url: string | null;
+};
+export type EventGalleryImage = { id: number; image_url: string };
+export type EventRelatedItem = {
+  id: number; title: string; summary: string | null; image_url: string | null; url: string;
+};
 export type Location = { id: number; title: string; address: string;
   map_link: string | null; linked_event_count: number };
 export type EventRecord = {
@@ -13,6 +37,9 @@ export type EventRecord = {
   entry_fee: number; capacity: number | null; public_note: string | null;
   registration_status: "open" | "closed"; is_cancelled: boolean;
   secretaries: Secretary[];
+  content?: { report: EventReport; video: EventVideo; gallery: EventGalleryImage[];
+    related: EventRelatedItem[] };
+  executive_report?: ExecutiveReport | null;
 };
 export type Page<T> = { items: T[]; total: number; limit: number; offset: number };
 export type EventListFilters = {
@@ -64,6 +91,82 @@ export const eventsApi = {
     body.append("poster", file);
     return api<EventRecord>(`/admin/events/${id}/poster`, { method: "POST", body });
   },
+  uploadVideoImage: (id: number, file: File) => {
+    const body = new FormData();
+    body.append("image", file);
+    return api<{ image_url: string | null }>(`/admin/events/${id}/content/video-image`, {
+      method: "POST", body,
+    });
+  },
+  removeVideoImage: (id: number) => api<void>(`/admin/events/${id}/content/video-image`, {
+    method: "DELETE",
+  }),
+  uploadRelatedImage: (id: number, itemId: number, file: File) => {
+    const body = new FormData();
+    body.append("image", file);
+    return api<EventRelatedItem>(
+      `/admin/events/${id}/content/related/${itemId}/image`, { method: "POST", body },
+    );
+  },
+  removeRelatedImage: (id: number, itemId: number) => api<void>(
+    `/admin/events/${id}/content/related/${itemId}/image`, { method: "DELETE" },
+  ),
+  uploadGalleryImages: (id: number, files: File[]) => {
+    const body = new FormData();
+    files.forEach((file) => body.append("images", file));
+    return api<EventGalleryImage[]>(
+      `/admin/events/${id}/content/gallery`, { method: "POST", body },
+    );
+  },
+  uploadGalleryImagesWithProgress: async (
+    id: number, files: File[],
+    onFile: (file: File, completed: number, total: number, error?: unknown) => void,
+  ) => {
+    let results: EventGalleryImage[] = [];
+    for (const [index, file] of files.entries()) {
+      if (file.size > 5 * 1024 * 1024) {
+        onFile(file, index + 1, files.length, new Error("content_image_too_large"));
+        continue;
+      }
+      try {
+        results = await eventsApi.uploadGalleryImages(id, [file]);
+        onFile(file, index + 1, files.length);
+      } catch (error) {
+        onFile(file, index + 1, files.length, error);
+      }
+    }
+    return results;
+  },
+  removeGalleryImage: (id: number, imageId: number) => api<void>(
+    `/admin/events/${id}/content/gallery/${imageId}`, { method: "DELETE" },
+  ),
+  saveReport: (id: number, report: {
+    title: string | null; document: ReportDocument; audio_url: string | null;
+  }) => api<EventReport>(`/admin/events/${id}/content/report`, {
+    method: "PATCH", body: JSON.stringify(report),
+  }),
+  saveExecutiveReport: (id: number, report: ExecutiveReport) =>
+    api<ExecutiveReport>(`/admin/events/${id}/executive-report`, {
+      method: "PATCH", body: JSON.stringify(report),
+    }),
+  saveVideo: (id: number, video: {
+    title: string | null; summary: string | null;
+    duration_seconds: number | null; url: string | null;
+  }) => api<EventVideo>(`/admin/events/${id}/content/video`, {
+    method: "PATCH", body: JSON.stringify(video),
+  }),
+  addRelated: (id: number, body: { title: string; summary: string | null; url: string }) =>
+    api<EventRelatedItem>(`/admin/events/${id}/content/related`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  updateRelated: (id: number, itemId: number, body: {
+    title: string; summary: string | null; url: string;
+  }) => api<EventRelatedItem>(`/admin/events/${id}/content/related/${itemId}`, {
+    method: "PATCH", body: JSON.stringify(body),
+  }),
+  removeRelated: (id: number, itemId: number) => api<void>(
+    `/admin/events/${id}/content/related/${itemId}`, { method: "DELETE" },
+  ),
   secretaries: () => api<Secretary[]>("/admin/secretaries"),
   locations: (offset = 0, limit = 50) =>
     api<Page<Location>>(`/admin/locations?offset=${offset}&limit=${limit}`),

@@ -11,8 +11,29 @@ from app.api.dependencies import (
     require_csrf,
     require_event_secretary,
 )
+from app.schemas.event_content import (
+    ExecutiveReportUpdate, RelatedCreate, RelatedUpdate, ReportUpdate, VideoUpdate,
+)
 from app.schemas.events import CreateEvent, LocationBody, SecretariesBody, UpdateEvent
 from app.services.auth import Actor
+from app.services.event_content import (
+    content_view,
+    create_related,
+    delete_gallery_image,
+    delete_related,
+    executive_report_view,
+    update_related,
+    update_report,
+    update_executive_report,
+    update_video,
+)
+from app.services.event_content_media import (
+    delete_related_image,
+    delete_video_image,
+    upload_gallery_images,
+    upload_related_image,
+    upload_video_image,
+)
 from app.services.events import (
     create_event,
     delete_event,
@@ -79,7 +100,172 @@ def events(
 def event_detail(
     event_id: int, _: Actor = Depends(require_active_admin), session: Session = Depends(get_db)
 ) -> dict:
-    return get_event(session, event_id)
+    result = get_event(session, event_id)
+    result["content"] = content_view(session, event_id)
+    result["executive_report"] = executive_report_view(session, event_id)
+    return result
+
+
+@router.patch(
+    "/events/{event_id}/executive-report",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def save_executive_report(
+    event_id: int,
+    body: ExecutiveReportUpdate,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return update_executive_report(session, event_id, body, actor)
+
+
+@router.patch(
+    "/events/{event_id}/content/report",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def save_report(
+    event_id: int,
+    body: ReportUpdate,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return update_report(session, event_id, body, actor)
+
+
+@router.patch(
+    "/events/{event_id}/content/video",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def save_video(
+    event_id: int,
+    body: VideoUpdate,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return update_video(session, event_id, body, actor)
+
+
+@router.post(
+    "/events/{event_id}/content/related",
+    status_code=201,
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def add_related(
+    event_id: int,
+    body: RelatedCreate,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return create_related(session, event_id, body, actor)
+
+
+@router.patch(
+    "/events/{event_id}/content/related/{item_id}",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def edit_related(
+    event_id: int,
+    item_id: int,
+    body: RelatedUpdate,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return update_related(session, event_id, item_id, body, actor)
+
+
+@router.delete(
+    "/events/{event_id}/content/related/{item_id}",
+    status_code=204,
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def remove_related(
+    event_id: int,
+    item_id: int,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> None:
+    delete_related(session, event_id, item_id, actor)
+
+
+@router.delete(
+    "/events/{event_id}/content/gallery/{image_id}",
+    status_code=204,
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def remove_gallery_image(
+    event_id: int,
+    image_id: int,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> None:
+    delete_gallery_image(session, event_id, image_id, actor)
+
+
+@router.post(
+    "/events/{event_id}/content/video-image",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def save_video_image(
+    event_id: int,
+    image: UploadFile = File(...),
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return upload_video_image(session, event_id, image, actor)
+
+
+@router.delete(
+    "/events/{event_id}/content/video-image",
+    status_code=204,
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def remove_video_image(
+    event_id: int,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> None:
+    delete_video_image(session, event_id, actor)
+
+
+@router.post(
+    "/events/{event_id}/content/gallery",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def add_gallery_images(
+    event_id: int,
+    images: list[UploadFile] = File(...),
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> list[dict]:
+    return upload_gallery_images(session, event_id, images, actor)
+
+
+@router.post(
+    "/events/{event_id}/content/related/{item_id}/image",
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def save_related_image(
+    event_id: int,
+    item_id: int,
+    image: UploadFile = File(...),
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> dict:
+    return upload_related_image(session, event_id, item_id, image, actor)
+
+
+@router.delete(
+    "/events/{event_id}/content/related/{item_id}/image",
+    status_code=204,
+    dependencies=[Depends(require_browser_origin), Depends(require_csrf)],
+)
+def remove_related_image(
+    event_id: int,
+    item_id: int,
+    actor: Actor = Depends(require_event_secretary),
+    session: Session = Depends(get_db),
+) -> None:
+    delete_related_image(session, event_id, item_id, actor)
 
 
 @router.post(

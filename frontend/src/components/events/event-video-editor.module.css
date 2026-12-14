@@ -1,0 +1,15 @@
+.wrap,.form,.imageArea { display:grid; gap:1rem; min-width:0; }
+.wrap { margin-top:1rem; }
+.hint { margin:0; color:#678094; font-size:.82rem; }
+.row { display:grid; grid-template-columns:minmax(0,.35fr) minmax(0,1fr); gap:.8rem; }
+.form > :global(.button) { justify-self:end; }
+.imageArea { padding-top:1rem; border-top:1px dashed #cbdfe9; }
+.imageArea input[type="file"] { max-width:100%; }
+.preview { position:relative; width:min(440px,100%); aspect-ratio:16/9; overflow:hidden; border:2px solid #0e1b2e; border-radius:1rem; background:#d6e6f3; }
+.preview img { width:100%; height:100%; object-fit:cover; }
+.preview :global(.button) { position:absolute; top:.6rem; left:.6rem; min-height:2rem; padding:.25rem .6rem; border-color:#fff; background:#fff; font-size:.75rem; box-shadow:0 2px 8px #10233b55; }
+.actions { display:flex; flex-wrap:wrap; gap:.6rem; }
+.uploading { margin:0; color:#0a67a8; font-size:.82rem; font-weight:700; overflow-wrap:anywhere; }
+.error { margin:0; color:#9f2323; font-size:.85rem; }
+.success { margin:0; color:#17683f; font-size:.85rem; }
+@media(max-width:600px) { .row { grid-template-columns:1fr; } .form > :global(.button) { width:100%; } }

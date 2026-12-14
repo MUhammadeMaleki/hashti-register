@@ -7,6 +7,11 @@ import { Button, Card, Field } from "@/components/ui";
 import { EventAttendanceTable } from "@/components/events/event-attendance-table";
 import { EventFinancialTable } from "@/components/events/event-financial-table";
 import { EventRegistrationManager } from "@/components/events/event-registration-manager";
+import { EventReportEditor } from "@/components/events/event-report-editor";
+import { EventExecutiveReportEditor } from "@/components/events/event-executive-report-editor";
+import { EventVideoEditor } from "@/components/events/event-video-editor";
+import { EventGalleryEditor } from "@/components/events/event-gallery-editor";
+import { EventRelatedEditor } from "@/components/events/event-related-editor";
 import { errorMessage } from "@/lib/api";
 import { eventsApi, type EventRecord, type Location, type Secretary } from "@/lib/events";
 import { isoToJalali, jalaliToIso, latinDigits, persianDigits } from "@/lib/format";
@@ -385,13 +390,24 @@ export function EventEditor({ eventId }: { eventId?: number }) {
         onChange={(e) => setFeeInput(latinDigits(e.target.value).replace(/[^0-9]/g, ""))} />
         <Button type="button" className="secondary" disabled={busy || event?.is_cancelled}
           onClick={saveEntryFee}>ذخیره ورودی</Button></div></Card></div>}
-    {eventId && <EventRegistrationManager eventId={eventId}
-      available={event?.registration_status === "open" && !event?.is_cancelled}
-      onAdded={() => setAttendanceRefresh((value) => value + 1)} />}
     {eventId && <EventAttendanceTable eventId={eventId} cancelled={event?.is_cancelled ?? false}
       registrationOpen={event?.registration_status === "open"}
-      refresh={attendanceRefresh} onChanged={() => setAttendanceRefresh((value) => value + 1)} />}
+      refresh={attendanceRefresh} onChanged={() => setAttendanceRefresh((value) => value + 1)}>
+      <EventRegistrationManager eventId={eventId}
+        available={event?.registration_status === "open" && !event?.is_cancelled}
+        onAdded={() => setAttendanceRefresh((value) => value + 1)} />
+    </EventAttendanceTable>}
     {eventId && <EventFinancialTable eventId={eventId} cancelled={event?.is_cancelled ?? false}
       refresh={attendanceRefresh} onChanged={() => setAttendanceRefresh((value) => value + 1)} />}
+    {eventId && event && <EventReportEditor eventId={eventId}
+      initialReport={event.content?.report} cancelled={event.is_cancelled} />}
+    {eventId && event && <EventVideoEditor eventId={eventId}
+      initialVideo={event.content?.video} cancelled={event.is_cancelled} />}
+    {eventId && event && <EventGalleryEditor eventId={eventId}
+      initialImages={event.content?.gallery} cancelled={event.is_cancelled} />}
+    {eventId && event && <EventRelatedEditor eventId={eventId}
+      initialItems={event.content?.related} cancelled={event.is_cancelled} />}
+    {eventId && event && <EventExecutiveReportEditor eventId={eventId}
+      initialReport={event.executive_report} cancelled={event.is_cancelled} />}
   </div>;
 }

@@ -1,0 +1,21 @@
+.card { display:flex; flex-wrap:wrap; max-width:1216px; min-width:0; margin:52px auto 0; overflow:hidden; border:2.5px solid #0e1b2e; border-radius:28px; background:#fff; box-shadow:8px 8px 0 #0e1b2e; color:#0e1b2e; }
+.main { flex:1 1 560px; display:flex; flex-wrap:wrap; align-items:center; gap:28px; min-width:0; padding:28px; box-sizing:border-box; }
+.thumbnail { position:relative; flex:1 1 280px; display:block; min-width:0; aspect-ratio:16/9; overflow:hidden; border:3px solid #0e1b2e; border-radius:18px; background:#d6e6f3; color:#1d4d75; box-sizing:border-box; }
+.thumbnail img { width:100%; height:100%; object-fit:cover; }
+.placeholder { position:absolute; inset:0; display:flex; align-items:flex-end; padding:14px; font-size:13px; }
+.playOverlay { position:absolute; inset:0; display:grid; place-items:center; }
+.playCircle { display:grid; place-items:center; width:68px; height:68px; border:3px solid #0e1b2e; border-radius:50%; background:#ff7a00; box-shadow:0 4px 0 #0e1b2e; color:#0e1b2e; }
+.playCircle svg { width:26px; height:26px; }
+.duration { position:absolute; bottom:12px; left:12px; padding:2px 10px; border-radius:8px; background:#0e1b2e; color:#fff; font-size:13px; font-weight:700; direction:ltr; }
+.copy { flex:1 1 220px; min-width:0; }
+.kicker { margin:0 0 6px; color:#e86a00; font-size:14px; font-weight:700; }
+.copy h2 { margin:0; color:#0e1b2e; font-size:28px; font-weight:900; line-height:1.5; overflow-wrap:anywhere; }
+.summary { margin:8px 0 0; color:#5b6b7f; font-size:15px; line-height:1.9; white-space:pre-wrap; overflow-wrap:anywhere; }
+.stub { flex:0 1 300px; display:flex; flex-direction:column; justify-content:center; gap:12px; min-width:240px; padding:28px; border-right:2.5px dashed #0e1b2e; background:#ff7a00; box-sizing:border-box; }
+.youtube { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:52px; width:100%; padding:0 16px; border-radius:14px; background:#0e1b2e; color:#fff; box-sizing:border-box; font-size:17px; font-weight:800; text-decoration:none; }
+.youtube svg { flex:none; width:26px; height:20px; }
+.stub > span { color:#0e1b2e; text-align:center; font-size:13px; font-weight:700; }
+.youtube:hover { background:#173453; }.thumbnail:hover .playCircle { background:#ff9b35; }
+.youtube:focus-visible,.thumbnail:focus-visible { outline:3px solid #0067a5; outline-offset:3px; }
+@media(max-width:900px) { .stub { flex:1 1 100%; border-right:0; border-top:2.5px dashed #0e1b2e; } }
+@media(max-width:720px) { .main { padding:18px; gap:18px; } .stub { padding:20px; } .copy h2 { font-size:24px; } .card { border-radius:24px; } }

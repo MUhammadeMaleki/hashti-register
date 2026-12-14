@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, Card } from "@/components/ui";
 import { SourceBadge } from "@/components/source-badge";
 import { errorMessage } from "@/lib/api";
@@ -14,9 +14,9 @@ const labels: Record<Attendance, string> = {
   absent_forfeited: "غایب، با هزینه",
 };
 
-export function EventAttendanceTable({ eventId, cancelled, registrationOpen, refresh, onChanged }: {
+export function EventAttendanceTable({ eventId, cancelled, registrationOpen, refresh, onChanged, children }: {
   eventId: number; cancelled: boolean; registrationOpen: boolean; refresh: number;
-  onChanged: () => void;
+  onChanged: () => void; children?: ReactNode;
 }) {
   const [rows, setRows] = useState<EventRegistration[]>([]);
   const [total, setTotal] = useState(0);
@@ -74,6 +74,7 @@ export function EventAttendanceTable({ eventId, cancelled, registrationOpen, ref
   }
 
   return <div className={styles.panel}><Card title="هشتی‌نشین‌ها و حضور">
+    {children}
     <p className="muted">تغییر حضور ممکن است هزینهٔ ورودی ایجاد کند یا اعتبار تسویه‌شده را برگرداند.</p>
     {error && <p className="alert error" role="alert">{error}</p>}
     {notice && <p className="alert success" role="status">{notice}</p>}

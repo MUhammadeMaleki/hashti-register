@@ -1,0 +1,27 @@
+.wrap,.form { display:grid; gap:1rem; min-width:0; margin-top:1rem; }
+.heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding-bottom:.8rem; border-bottom:1px solid #e2edf2; }
+.heading h2 { margin:0; color:#143550; font-size:1.15rem; }
+.heading :global(.button) { display:grid; place-items:center; flex:none; width:2.2rem; min-height:2.2rem; padding:0; font-size:1.35rem; line-height:1; }
+.hint { margin:0; color:#678094; font-size:.82rem; }
+.wrap > :global(.button) { justify-self:start; }
+.form { padding:1rem; border:1px solid #cbdfe9; border-radius:.9rem; background:#f5fafc; }
+.form h3 { margin:0; font-size:1rem; }
+.form input[type="file"] { max-width:100%; }
+.actions { display:flex; flex-wrap:wrap; gap:.6rem; }
+.currentImage { display:flex; align-items:center; flex-wrap:wrap; gap:.8rem; }
+.currentImage img { width:110px; height:110px; border-radius:1rem; object-fit:cover; }
+.error { margin:0; color:#9f2323; font-size:.85rem; }
+.success { margin:0; color:#17683f; font-size:.85rem; }
+.list { display:grid; gap:.7rem; }
+.item { display:grid; grid-template-columns:88px minmax(0,1fr) auto; align-items:center; gap:.8rem; min-width:0; padding:.7rem; border:1px solid #cbdfe9; border-radius:.8rem; background:#fff; }
+.thumb { width:88px; height:88px; overflow:hidden; border-radius:.7rem; background:#d6e6f3; color:#5b6b7f; }
+.thumb img { width:100%; height:100%; object-fit:cover; }
+.thumb span { display:grid; place-items:center; height:100%; font-size:.7rem; }
+.itemText { min-width:0; }
+.itemText h3 { margin:0; font-size:.95rem; }
+.pending { display:inline-block; margin-top:.25rem; color:#aa5600; font-size:.73rem; font-weight:800; }
+.itemText p { margin:.25rem 0; color:#5b6b7f; font-size:.78rem; }
+.itemText small { display:block; overflow:hidden; color:#5b6b7f; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+.itemActions { display:flex; flex-wrap:wrap; gap:.4rem; }
+.itemActions :global(.button) { min-height:2rem; padding:.25rem .55rem; font-size:.75rem; }
+@media(max-width:700px) { .item { grid-template-columns:72px minmax(0,1fr); } .thumb { width:72px; height:72px; } .itemActions { grid-column:1/-1; } .wrap > :global(.button) { width:100%; } }

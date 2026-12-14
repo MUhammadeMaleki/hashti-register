@@ -6,6 +6,8 @@ from app.api.dependencies import get_db, require_browser_origin, require_csrf, r
 from app.bot.dispatcher import schedule_outbox_dispatch
 from app.schemas.registrations import WebRegistrationBody
 from app.services.actor import GuestActorContext
+from app.services.event_content import content_view
+from app.services.event_content_media import public_image
 from app.services.public import (
     get_public_event,
     get_public_poster,
@@ -36,13 +38,46 @@ def public_events(
 
 @router.get("/events/{event_id}")
 def public_event_detail(event_id: int, session: Session = Depends(get_db)) -> dict:
-    return get_public_event(session, event_id)
+    result = get_public_event(session, event_id)
+    result["content"] = content_view(session, event_id)
+    return result
 
 
 @router.get("/events/{event_id}/poster")
 def public_poster(event_id: int, session: Session = Depends(get_db)) -> FileResponse:
     return FileResponse(
         get_public_poster(session, event_id),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/events/{event_id}/content/video-image")
+def public_video_image(event_id: int, session: Session = Depends(get_db)) -> FileResponse:
+    return FileResponse(
+        public_image(session, event_id, "video"),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/events/{event_id}/content/gallery/{image_id}")
+def public_gallery_image(
+    event_id: int, image_id: int, session: Session = Depends(get_db)
+) -> FileResponse:
+    return FileResponse(
+        public_image(session, event_id, "gallery", image_id),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/events/{event_id}/content/related/{item_id}/image")
+def public_related_image(
+    event_id: int, item_id: int, session: Session = Depends(get_db)
+) -> FileResponse:
+    return FileResponse(
+        public_image(session, event_id, "related", item_id),
         media_type="image/jpeg",
         headers={"Cache-Control": "no-store"},
     )

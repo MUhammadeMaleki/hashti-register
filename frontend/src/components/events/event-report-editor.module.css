@@ -1,0 +1,19 @@
+.form { display:grid; gap:1rem; margin-top:1rem; min-width:0; }
+.hint { margin:0; color:#678094; font-size:.82rem; }
+.toolbar { display:flex; flex-wrap:wrap; gap:.4rem; padding:.55rem; border:1px solid #b9d2de; border-bottom:0; border-radius:.7rem .7rem 0 0; background:#edf6fb; }
+.toolbar button { min-height:2.25rem; padding:.3rem .7rem; border:1px solid #b9d2de; border-radius:.5rem; background:#fff; color:#143550; font:inherit; font-size:.8rem; font-weight:800; cursor:pointer; }
+.toolbar button:hover:not(:disabled),.toolbar button:focus-visible { border-color:#0067a5; background:#e2f2fa; outline:2px solid #cbe7f4; }
+.toolbar button:disabled { opacity:.55; cursor:default; }
+.editor { min-height:15rem; max-height:30rem; overflow-y:auto; padding:1rem; border:1px solid #b9d2de; border-radius:0 0 .7rem .7rem; background:#fff; color:#101827; line-height:2; white-space:pre-wrap; overflow-wrap:anywhere; }
+.editor:focus { border-color:#0067a5; outline:2px solid #cbe7f4; }
+.editor:empty::before { content:"گزارش این هشتی را بنویسید…"; color:#8198a8; pointer-events:none; }
+.editor p,.editor h3,.editor blockquote,.editor div { margin:.3rem 0 .8rem; }
+.editor { counter-reset:report-heading; }
+.editor h3 { color:#10233b; font-size:1.05rem; counter-increment:report-heading; }
+.editor h3::before { content:counter(report-heading, persian) " "; display:inline-grid; place-items:center; min-width:1.7rem; height:1.7rem; margin-inline-end:.5rem; border-radius:50%; background:#10233b; color:#fff; font-size:.8rem; }
+.editor blockquote { padding:.65rem 1rem; border-right:4px solid #ff7700; border-radius:.5rem; background:#eaf5fb; }
+.editor mark { background:#ffd49b; }
+.error { margin:0; color:#9f2323; font-size:.85rem; }
+.success { margin:0; color:#17683f; font-size:.85rem; }
+.form > :global(.button) { justify-self:end; }
+@media(max-width:600px) { .form > :global(.button) { width:100%; } .editor { min-height:12rem; } }

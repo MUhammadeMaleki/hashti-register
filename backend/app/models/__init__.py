@@ -28,6 +28,7 @@ from app.models.domain import (
     Wallet,
     WalletTransaction,
 )
+from app.models.event_content import EventContent, EventGalleryImage, EventRelatedContent
 from app.models.messaging import EventMessageAttempt, EventMessageBatch, EventMessageDelivery
 from app.models.otp import AuthOtpChallenge, AuthOtpGrant, AuthOtpRateBucket
 from app.models.web_registration import WebRegistrationBatch, WebRegistrationMember
@@ -44,6 +45,9 @@ __all__ = [
     "AuthOtpGrant",
     "AuthOtpRateBucket",
     "Event",
+    "EventContent",
+    "EventGalleryImage",
+    "EventRelatedContent",
     "EventMessageAttempt",
     "EventMessageBatch",
     "EventMessageDelivery",

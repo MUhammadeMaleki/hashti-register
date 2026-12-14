@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Button, Card, Field } from "@/components/ui";
+import { Button, Field } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { latinDigits, persianDigits } from "@/lib/format";
 import { guestsApi, type GuestSummary } from "@/lib/guests";
@@ -55,7 +55,7 @@ export function EventRegistrationManager({ eventId, available, onAdded }: {
     finally { setBusy(false); }
   }
 
-  return <div className={styles.panel}><Card title="افزودن هشتی‌نشین">
+  return <div className={styles.panel}><h3>افزودن هشتی‌نشین</h3>
     <p className="muted">فقط برای هشتی فعال با ثبت‌نام باز. سوابق مالی و حضور بعداً مدیریت می‌شوند.</p>
     {!available && <p className="alert error">ابتدا هشتی را باز و فعال کنید.</p>}
     {error && <p className="alert error" role="alert">{error}</p>}
@@ -70,7 +70,7 @@ export function EventRegistrationManager({ eventId, available, onAdded }: {
       {mode === "existing" ? <div className={`field ${styles.guestPicker}`}
         onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setResultsOpen(false); }}>
         <label htmlFor="registration-guest-search">جست‌وجو و انتخاب هشتی‌نشین</label>
-        <div className={styles.inputWrap}>
+        <div className={styles.searchRow}><div className={styles.inputWrap}>
         <input id="registration-guest-search" value={query} autoComplete="off"
           placeholder="نام، نام خانوادگی یا شمارهٔ موبایل"
           role="combobox" aria-autocomplete="list" aria-controls="registration-guest-results"
@@ -89,7 +89,8 @@ export function EventRegistrationManager({ eventId, available, onAdded }: {
                 <strong>{guest.first_name} {guest.last_name}</strong><span dir="ltr">{persianDigits(guest.phone)}</span>
               </button>) : <p>هشتی‌نشینی پیدا نشد.</p>}
           </div>}
-        </div>
+        </div><Button type="submit" className={`primary ${styles.addButton}`}
+          disabled={busy || !available}>افزودن</Button></div>
         <small>{selected !== null ? "هشتی‌نشین انتخاب شد؛ اکنون می‌توانید او را اضافه کنید." :
           "حداقل دو نویسه بنویسید و فرد را از نتایج انتخاب کنید."}</small>
       </div> :
@@ -101,7 +102,8 @@ export function EventRegistrationManager({ eventId, available, onAdded }: {
         </div><Field id="registration-phone" label="شماره موبایل" required inputMode="tel"
           value={person.phone} onChange={(event) => setPerson((old) => ({ ...old,
             phone: event.target.value }))} /></>}
-      <Button type="submit" className="primary" disabled={busy || !available}>افزودن هشتی‌نشین</Button>
+      {mode === "new" && <Button type="submit" className={`primary ${styles.addButton}`}
+        disabled={busy || !available}>افزودن</Button>}
     </form>
-  </Card></div>;
+  </div>;
 }
