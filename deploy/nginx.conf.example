@@ -1,6 +1,7 @@
 # Replace CHANGE_ME.example.com and certificate paths, then test with nginx -t.
 # Place the limit_req_zone declarations in the http context.
 limit_req_zone $binary_remote_addr zone=hashti_auth:10m rate=5r/m;
+limit_req_zone $binary_remote_addr zone=hashti_auth_refresh:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=hashti_public:10m rate=30r/m;
 limit_req_zone $binary_remote_addr zone=hashti_upload:10m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=hashti_bot_webhook:10m rate=60r/m;
@@ -26,8 +27,13 @@ server {
     limit_req_status 429;
 
     # These regex locations must precede the general /api/ location.
-    location ~ ^/api/auth/(admin/login|guest/login|guest/register|refresh)$ {
+    location ~ ^/api/auth/(admin/login|guest/login|guest/register)$ {
         limit_req zone=hashti_auth burst=5 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        include proxy_params;
+    }
+    location = /api/auth/refresh {
+        limit_req zone=hashti_auth_refresh burst=10 nodelay;
         proxy_pass http://127.0.0.1:8000;
         include proxy_params;
     }

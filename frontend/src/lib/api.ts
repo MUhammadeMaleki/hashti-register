@@ -121,10 +121,56 @@ export function errorMessage(error: unknown): string {
   return "ارتباط با سرور برقرار نشد. اتصال خود را بررسی کنید.";
 }
 
+let refreshGeneration = 0;
+let inFlightRefresh: Promise<void> | null = null;
+
 function csrfToken(): string | undefined {
   if (typeof document === "undefined") return undefined;
   const entry = document.cookie.split("; ").find((part) => part.startsWith("hashti_csrf="));
   return entry ? decodeURIComponent(entry.slice("hashti_csrf=".length)) : undefined;
+}
+
+function hasChangedCsrf(before: string | undefined): boolean {
+  const current = csrfToken();
+  return Boolean(before && current && current !== before);
+}
+
+async function withRefreshLock(task: () => Promise<void>): Promise<void> {
+  if (typeof navigator !== "undefined" && typeof navigator.locks?.request === "function") {
+    await navigator.locks.request("hashti-auth-refresh", task);
+    return;
+  }
+  await task();
+}
+
+async function refreshSession(
+  csrfBefore: string | undefined,
+  generationBefore: number,
+): Promise<boolean> {
+  if (refreshGeneration !== generationBefore || hasChangedCsrf(csrfBefore)) {
+    return true;
+  }
+  if (typeof document !== "undefined" && !csrfToken()) {
+    return false;
+  }
+  if (!inFlightRefresh) {
+    const run = withRefreshLock(async () => {
+      if (refreshGeneration !== generationBefore || hasChangedCsrf(csrfBefore)) {
+        refreshGeneration += 1;
+        return;
+      }
+      if (typeof document !== "undefined" && !csrfToken()) {
+        throw new ApiError(401, "invalid_session");
+      }
+      await api<{ status: string }>("/auth/refresh", { method: "POST" }, false);
+      refreshGeneration += 1;
+    }).finally(() => {
+      if (inFlightRefresh === run) inFlightRefresh = null;
+    });
+    inFlightRefresh = run;
+  }
+  await inFlightRefresh;
+  return true;
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -136,11 +182,12 @@ async function readJson(response: Response): Promise<unknown> {
 export async function api<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
+  const csrfBefore = csrfToken();
+  const generationBefore = refreshGeneration;
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type"))
     headers.set("Content-Type", "application/json");
   if (!["GET", "HEAD"].includes(method)) {
-    const token = csrfToken();
-    if (token) headers.set("X-CSRF-Token", token);
+    if (csrfBefore) headers.set("X-CSRF-Token", csrfBefore);
   }
   const response = await fetch(`/api${path}`, {
     ...options, method, headers, credentials: "same-origin", cache: "no-store",
@@ -148,8 +195,8 @@ export async function api<T>(path: string, options: RequestInit = {}, retry = tr
   if (response.status === 401 && retry &&
     (path === "/auth/session" || !path.startsWith("/auth/"))) {
     try {
-      await api<{ status: string }>("/auth/refresh", { method: "POST" }, false);
-      return api<T>(path, options, false);
+      const refreshed = await refreshSession(csrfBefore, generationBefore);
+      if (refreshed) return api<T>(path, options, false);
     } catch { /* Return the original authentication error. */ }
   }
   const body = await readJson(response);
