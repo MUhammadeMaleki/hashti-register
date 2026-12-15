@@ -26,7 +26,7 @@
 .scroll:focus-visible { outline:3px solid #0a67a8; outline-offset:-4px; }
 .text { max-width:720px; margin:0 auto; font-size:19px; line-height:2.25; overflow-wrap:anywhere; }
 .paragraph { margin:0 0 16px; white-space:pre-wrap; }
-.text mark { padding:2px 4px; border-radius:6px; background:#ffd9a8; color:inherit; }
+.text mark { padding:2px 4px; background:linear-gradient(177deg,transparent 8%,#ffd9a8 8% 92%,transparent 92%); box-decoration-break:clone; -webkit-box-decoration-break:clone; color:inherit; }
 .heading { display:flex; align-items:center; gap:12px; margin:0 0 6px; color:#0e1b2e; font-size:23px; font-weight:900; line-height:1.7; white-space:pre-wrap; }
 .headingNumber { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:50%; background:#0e1b2e; color:#fff; font-size:17px; }
 .quote { position:relative; margin:30px 0 40px; padding:30px 32px 26px; border-radius:24px; background:#0a67a8; color:#fff; box-shadow:6px 6px 0 #0e1b2e; transform:rotate(-1deg); font-size:23px; font-weight:800; line-height:1.9; white-space:pre-wrap; }

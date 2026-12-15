@@ -12,7 +12,7 @@
 .editor h3 { color:#10233b; font-size:1.05rem; counter-increment:report-heading; }
 .editor h3::before { content:counter(report-heading, persian) " "; display:inline-grid; place-items:center; min-width:1.7rem; height:1.7rem; margin-inline-end:.5rem; border-radius:50%; background:#10233b; color:#fff; font-size:.8rem; }
 .editor blockquote { padding:.65rem 1rem; border-right:4px solid #ff7700; border-radius:.5rem; background:#eaf5fb; }
-.editor mark { background:#ffd49b; }
+.editor mark { padding:2px 4px; background:linear-gradient(177deg,transparent 8%,#ffd49b 8% 92%,transparent 92%); box-decoration-break:clone; -webkit-box-decoration-break:clone; }
 .error { margin:0; color:#9f2323; font-size:.85rem; }
 .success { margin:0; color:#17683f; font-size:.85rem; }
 .form > :global(.button) { justify-self:end; }
