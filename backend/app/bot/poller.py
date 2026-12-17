@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.bot.clients.base import BotDeliveryClient, BotDeliveryError
 from app.bot.clients.bale import BaleBotClient
+from app.bot.clients.base import BotDeliveryClient, BotDeliveryError
 from app.bot.clients.telegram import TelegramBotClient
 from app.bot.dispatcher import dispatch_pending_outbox
 from app.bot.router import UpdateHandler, UpdateResult, process_update
@@ -92,7 +92,9 @@ class TelegramPoller:
         )
         if not acquired:
             connection.close()
-            raise PollerAlreadyRunningError(f"Another {self._client.platform} poller already holds the lock")
+            raise PollerAlreadyRunningError(
+                f"Another {self._client.platform} poller already holds the lock"
+            )
         return connection
 
     def _release_advisory_lock(self, connection) -> None:
@@ -141,7 +143,9 @@ class TelegramPoller:
                 stats.reclaimed_on_startup = bot_repo.mark_platform_processing_reclaimable(
                     session, platform=self._client.platform, now=now
                 )
-                offset = bot_repo.initial_platform_poll_offset(session, platform=self._client.platform)
+                offset = bot_repo.initial_platform_poll_offset(
+                    session, platform=self._client.platform
+                )
             stats.initial_offset = offset
             stats.final_offset = offset
 

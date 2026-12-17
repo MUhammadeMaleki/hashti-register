@@ -110,6 +110,19 @@ const messages: Record<string, string> = {
   message_template_text_invalid: "در متن آزاد الگو عدد، لینک یا متغیرِ دستی ننویسید؛ برای اطلاعات شخصی از متغیرهای آماده استفاده کنید.",
   survey_payment_claim: "در پیامِ فقط نظرسنجی نباید دربارهٔ بدهی یا پرداخت بنویسید.",
   duplicate_registration_id: "برای یک هشتی‌نشین، یک بستر بیش از یک بار انتخاب شده است.",
+  campaign_not_found: "کمپین مورد نظر پیدا نشد.",
+  campaign_already_confirmed: "این کمپین قبلاً تأیید و در صف قرار گرفته است.",
+  campaign_not_confirmed: "این کمپین هنوز تأیید نشده است.",
+  campaign_empty_selection: "دست‌کم یک مخاطب و یک بستر ارسال انتخاب کنید.",
+  campaign_too_many_recipients: "تعداد مخاطبان یک کمپین حداکثر ۱٬۰۰۰ نفر است.",
+  duplicate_campaign_selection: "برای یک مخاطب، یک بستر بیش از یک بار انتخاب شده است.",
+  campaign_template_tokens_invalid: "یکی از متغیرهای متن کمپین ناشناخته یا نادرست نوشته شده است.",
+  campaign_template_empty: "متن پیام کمپین نمی‌تواند خالی باشد.",
+  campaign_caption_too_long: "متن همراه با پوستر نباید از ۹۵۰ نویسه بیشتر باشد.",
+  campaign_message_too_long: "متن پیام از سقف مجاز طولانی‌تر است.",
+  event_poster_missing: "برای این هشتی پوستری ثبت نشده است؛ تیک پوستر را بردارید یا اول پوستر بارگذاری کنید.",
+  delivery_not_found: "ردیف ارسال انتخاب‌شده پیدا نشد.",
+  delivery_not_retryable: "فقط ردیف‌های ناموفق (یا نامشخص با تأیید صریح) قابل ارسال مجدد هستند.",
 };
 
 export function errorMessage(error: unknown): string {

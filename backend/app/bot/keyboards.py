@@ -132,12 +132,18 @@ def events_list_keyboard(events: list[dict]) -> dict:
     return {"inline_keyboard": rows}
 
 
-def event_detail_keyboard(event_id: int) -> dict:
+def event_detail_keyboard(event_id: int, *, campaign_id: int | None = None) -> dict:
+    single_cb = (
+        f"cp:s:{campaign_id}:{event_id}" if campaign_id is not None else f"rg:single:{event_id}"
+    )
+    group_cb = (
+        f"cp:g:{campaign_id}:{event_id}" if campaign_id is not None else f"rg:group:{event_id}"
+    )
     return {
         "inline_keyboard": [
             [
-                {"text": "👤 فقط خودم", "callback_data": f"rg:single:{event_id}"},
-                {"text": "👥 خودم و همراهانم", "callback_data": f"rg:group:{event_id}"},
+                {"text": "👤 فقط خودم", "callback_data": single_cb},
+                {"text": "👥 خودم و همراهانم", "callback_data": group_cb},
             ],
             [{"text": "🔙 برگشت به هشتی‌های آینده", "callback_data": "ev:list"}],
         ]

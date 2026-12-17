@@ -77,6 +77,7 @@ class BaleBotClient:
             client_kwargs: dict[str, Any] = {
                 "timeout": DEFAULT_API_TIMEOUT,
                 "follow_redirects": False,
+                "trust_env": False,
             }
             if transport is not None:
                 client_kwargs["transport"] = transport
@@ -200,6 +201,47 @@ class BaleBotClient:
             raise BotDeliveryError("bale_missing_message_id", permanent=False)
         return result["message_id"]
 
+    def send_photo_with_file_id(
+        self,
+        chat_id: int,
+        *,
+        photo: bytes | None = None,
+        photo_file_id: str | None = None,
+        filename: str = "poster.jpg",
+        caption: str | None = None,
+        reply_markup: dict | None = None,
+        parse_mode: str | None = None,
+    ) -> tuple[int, str | None]:
+        formatted_caption = (
+            format_bale_text(caption, parse_mode=parse_mode) if caption is not None else None
+        )
+        if photo_file_id:
+            payload: dict[str, Any] = {"chat_id": chat_id, "photo": photo_file_id}
+            if formatted_caption is not None:
+                payload["caption"] = formatted_caption
+            if reply_markup is not None:
+                payload["reply_markup"] = reply_markup
+            result = self._call_api("sendPhoto", json_body=payload)
+        else:
+            if photo is None:
+                raise ValueError("photo_or_file_id_required")
+            data: dict[str, Any] = {"chat_id": str(chat_id)}
+            if formatted_caption is not None:
+                data["caption"] = formatted_caption
+            if reply_markup is not None:
+                data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
+            files = {"photo": (filename, photo, "image/jpeg")}
+            result = self._call_api("sendPhoto", data=data, files=files)
+        if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
+            raise BotDeliveryError("bale_missing_message_id", permanent=False)
+        returned_file_id: str | None = photo_file_id
+        photos = result.get("photo")
+        if isinstance(photos, list) and photos:
+            last = photos[-1]
+            if isinstance(last, dict) and isinstance(last.get("file_id"), str):
+                returned_file_id = last["file_id"]
+        return result["message_id"], returned_file_id
+
     def send_photo(
         self,
         chat_id: int,
@@ -208,17 +250,17 @@ class BaleBotClient:
         filename: str = "receipt.jpg",
         caption: str | None = None,
         reply_markup: dict | None = None,
+        parse_mode: str | None = None,
     ) -> int:
-        data: dict[str, Any] = {"chat_id": str(chat_id)}
-        if caption is not None:
-            data["caption"] = caption
-        if reply_markup is not None:
-            data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
-        files = {"photo": (filename, photo, "image/jpeg")}
-        result = self._call_api("sendPhoto", data=data, files=files)
-        if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
-            raise BotDeliveryError("bale_missing_message_id", permanent=False)
-        return result["message_id"]
+        message_id, _ = self.send_photo_with_file_id(
+            chat_id,
+            photo=photo,
+            filename=filename,
+            caption=caption,
+            reply_markup=reply_markup,
+            parse_mode=parse_mode,
+        )
+        return message_id
 
     def edit_message_text(
         self,

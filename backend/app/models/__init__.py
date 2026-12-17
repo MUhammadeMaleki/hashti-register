@@ -7,6 +7,12 @@ from app.models.bot import (
     BotOutbox,
     BotProcessedUpdate,
 )
+from app.models.campaigns import (
+    CAMPAIGN_SMS_LOCAL_ID_SEQ,
+    Campaign,
+    CampaignAttempt,
+    CampaignDelivery,
+)
 from app.models.domain import (
     AuditLog,
     AuthSession,
@@ -40,6 +46,10 @@ __all__ = [
     "BotLinkToken",
     "BotOutbox",
     "BotProcessedUpdate",
+    "CAMPAIGN_SMS_LOCAL_ID_SEQ",
+    "Campaign",
+    "CampaignAttempt",
+    "CampaignDelivery",
     "AuthSession",
     "AuthOtpChallenge",
     "AuthOtpGrant",

@@ -7,7 +7,11 @@ from sqlalchemy.orm import Session
 from app.models import EventContent, EventGalleryImage, EventRelatedContent
 from app.repositories import events as events_repo
 from app.schemas.event_content import (
-    ExecutiveReportUpdate, RelatedCreate, RelatedUpdate, ReportUpdate, VideoUpdate,
+    ExecutiveReportUpdate,
+    RelatedCreate,
+    RelatedUpdate,
+    ReportUpdate,
+    VideoUpdate,
 )
 from app.services.auth import Actor
 from app.services.locations import log_change

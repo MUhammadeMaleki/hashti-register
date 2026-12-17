@@ -2,8 +2,8 @@ export function formatToman(amount: number): string {
   return `${new Intl.NumberFormat("fa-IR").format(amount)} تومان`;
 }
 
-export function persianDigits(value: string): string {
-  return value.replace(/[0-9]/g, (digit) => String.fromCharCode(1776 + Number(digit)));
+export function persianDigits(value: string | number): string {
+  return String(value).replace(/[0-9]/g, (digit) => String.fromCharCode(1776 + Number(digit)));
 }
 
 export function formatJalali(value: string | Date): string {

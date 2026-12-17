@@ -40,7 +40,17 @@ def test_empty_schema_upgrades_to_head(postgres_engine):
             configuration.attributes["connection"] = connection
             command.upgrade(configuration, "head")
             names = set(inspect(connection).get_table_names(schema=schema))
-            assert len(names) == 33  # 32 application tables plus Alembic version
+            assert len(names) == 39  # 38 application tables plus Alembic version
+            assert {
+                "campaigns",
+                "campaign_deliveries",
+                "campaign_attempts",
+            }.issubset(names)
+            assert {
+                "event_content",
+                "event_gallery_images",
+                "event_related_content",
+            }.issubset(names)
             assert {"web_registration_batches", "web_registration_members"}.issubset(names)
             assert {"auth_otp_challenges", "auth_otp_rate_buckets"}.issubset(names)
             assert "event_discounts" in names

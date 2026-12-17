@@ -9,7 +9,15 @@ import { financeApi, type GuestProfile } from "@/lib/finance";
 import { normalizeMobile, persianDigits } from "@/lib/format";
 import type { PublicEvent } from "@/lib/public-events";
 import { registrationsApi, type RegistrationMember, type WebRegistrationResult } from "@/lib/registrations";
-import { parseRegistrationDraft, registrationDraftKey, type RegistrationDraft } from "@/lib/web-registration-draft";
+import {
+  CAMPAIGN_ATTR_TTL_MS,
+  campaignAttributionKey,
+  parseCampaignAttribution,
+  parseCampaignQueryParam,
+  parseRegistrationDraft,
+  registrationDraftKey,
+  type RegistrationDraft,
+} from "@/lib/web-registration-draft";
 
 type IdentityState = "loading" | "guest" | "anonymous" | "error";
 type Phase = "editing" | "review" | "completed";
@@ -90,7 +98,21 @@ export function WebRegistrationForm({ eventId, registrationOpen, cardNumber, acc
   }, [phase]);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("payment") === "1" &&
+    const params = new URLSearchParams(window.location.search);
+    const campaignFromUrl = parseCampaignQueryParam(params.get("c"));
+    if (campaignFromUrl !== null) {
+      try {
+        window.sessionStorage.setItem(
+          campaignAttributionKey(eventId),
+          JSON.stringify({
+            event_id: eventId,
+            campaign_id: campaignFromUrl,
+            expires_at: Date.now() + CAMPAIGN_ATTR_TTL_MS,
+          }),
+        );
+      } catch { /* ignore storage restrictions */ }
+    }
+    if (params.get("payment") === "1" &&
         !paymentDialog.current?.open) paymentDialog.current?.showModal();
   }, [eventId]);
 
@@ -231,12 +253,23 @@ export function WebRegistrationForm({ eventId, registrationOpen, cardNumber, acc
         setError("ثبت‌نام این هشتی بسته شده است."); return;
       }
       setAlreadyRegistered(finance.registrations.some((row) => row.event_id === eventId));
-      const response = await registrationsApi.publicGroup(eventId, companions, requestId.current);
+      let attributedCampaignId: number | null = null;
+      try {
+        attributedCampaignId = parseCampaignAttribution(
+          window.sessionStorage.getItem(campaignAttributionKey(eventId)),
+          eventId,
+        );
+      } catch { attributedCampaignId = null; }
+      const response = await registrationsApi.publicGroup(
+        eventId, companions, requestId.current, attributedCampaignId,
+      );
       setResult(response);
       setAlreadyRegistered(true);
       setPhase("completed");
-      try { window.sessionStorage.removeItem(registrationDraftKey(eventId)); }
-      catch { setStorageAvailable(false); }
+      try {
+        window.sessionStorage.removeItem(registrationDraftKey(eventId));
+        window.sessionStorage.removeItem(campaignAttributionKey(eventId));
+      } catch { setStorageAvailable(false); }
       window.dispatchEvent(new Event("hashti:registration"));
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) setIdentity("anonymous");

@@ -201,6 +201,7 @@ class BotDeliveryClient(Protocol):
         filename: str = "receipt.jpg",
         caption: str | None = None,
         reply_markup: dict | None = None,
+        parse_mode: str | None = None,
     ) -> int: ...
 
     def clear_reply_markup(self, chat_id: int, message_id: int) -> None: ...

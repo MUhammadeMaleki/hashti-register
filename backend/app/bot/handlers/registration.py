@@ -27,7 +27,7 @@ from app.repositories import bot as bot_repo
 from app.schemas.registrations import Member
 from app.services.actor import GuestActorContext, active_bot_guest_context
 from app.services.bot_links import BotLinkError, normalize_contact_phone
-from app.services.registrations import register_bot
+from app.services.registrations import record_campaign_bot_click, register_bot
 
 MAX_GROUP_MEMBERS = 20
 MAX_COMPANIONS = MAX_GROUP_MEMBERS - 1
@@ -196,7 +196,7 @@ def _handle_callback(
     if update.chat_id is None or update.from_user_id is None:
         return False
     data = update.callback_data or ""
-    if not data.startswith("rg:"):
+    if not (data.startswith("rg:") or data.startswith("cp:s:") or data.startswith("cp:g:")):
         return False
 
     chat_id = update.chat_id
@@ -204,18 +204,43 @@ def _handle_callback(
     platform = update.platform
     parts = data.split(":")
 
-    # Start individual or group registration: rg:single:{event_id} | rg:group:{event_id}
-    if len(parts) == 3 and parts[1] in {"single", "group"}:
-        if not parts[2].isdecimal():
-            answer_callback_safely(client, update.callback_query_id, ERROR_MESSAGES["stale_button"])
-            return True
-        mode = parts[1]
-        event_id = int(parts[2])
+    # Start individual or group registration:
+    # rg:single:{eid} | rg:group:{eid} | cp:s:{cid}:{eid} | cp:g:{cid}:{eid}
+    is_campaign_reg = len(parts) == 4 and parts[0] == "cp" and parts[1] in {"s", "g"}
+    is_regular_reg = len(parts) == 3 and parts[0] == "rg" and parts[1] in {"single", "group"}
+    if is_campaign_reg or is_regular_reg:
+        if is_campaign_reg:
+            if not parts[2].isdecimal() or not parts[3].isdecimal():
+                answer_callback_safely(
+                    client, update.callback_query_id, ERROR_MESSAGES["stale_button"]
+                )
+                return True
+            campaign_id: int | None = int(parts[2])
+            event_id = int(parts[3])
+            mode = "single" if parts[1] == "s" else "group"
+        else:
+            if not parts[2].isdecimal():
+                answer_callback_safely(
+                    client, update.callback_query_id, ERROR_MESSAGES["stale_button"]
+                )
+                return True
+            campaign_id = None
+            event_id = int(parts[2])
+            mode = parts[1]
         with session_factory() as session:
             detail, _, error_code = load_open_event_for_bot(session, event_id)
             context, self_guest, link_error = _resolve_linked_self(
                 session, platform=platform, platform_user_id=user_id
             )
+            if campaign_id is not None and context is not None:
+                with session.begin_nested():
+                    record_campaign_bot_click(
+                        session,
+                        campaign_id=campaign_id,
+                        guest_id=context.owner_guest_id,
+                        platform=platform,
+                    )
+                session.commit()
         if error_code is not None or detail is None:
             answer_callback_safely(client, update.callback_query_id)
             send_home_menu(
@@ -259,6 +284,7 @@ def _handle_callback(
                         context,
                         source=platform,
                         batch_id=f"bot:{platform}:{chat_id}:self:{update.update_id}",
+                        campaign_id=campaign_id,
                     )
             except HTTPException as error:
                 answer_callback_safely(client, update.callback_query_id)
@@ -300,6 +326,7 @@ def _handle_callback(
                     "event_number": detail["event_number"],
                     "event_title": detail["title"],
                     "mode": mode,
+                    "campaign_id": campaign_id,
                     "self_member": self_member,
                     "members": [],
                     "draft": {},
@@ -495,6 +522,7 @@ def _handle_callback(
                                 raise HTTPException(
                                     status_code=403, detail=link_error or "link_required"
                                 )
+                            raw_cid = payload.get("campaign_id")
                             response = register_bot(
                                 reg_session,
                                 event_id,
@@ -509,6 +537,7 @@ def _handle_callback(
                                 context,
                                 source=platform,
                                 batch_id=batch_id,
+                                campaign_id=int(raw_cid) if isinstance(raw_cid, int) else None,
                             )
                         result_payload = (
                             event_number,

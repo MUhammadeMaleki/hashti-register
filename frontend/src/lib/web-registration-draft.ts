@@ -11,7 +11,37 @@ export type RegistrationDraft = {
 };
 
 export const DRAFT_TTL_MS = 30 * 60 * 1000;
+export const CAMPAIGN_ATTR_TTL_MS = 24 * 60 * 60 * 1000;
 export const registrationDraftKey = (eventId: number) => `hashti:webreg:v1:${eventId}`;
+export const campaignAttributionKey = (eventId: number) => `hashti:campattr:v1:${eventId}`;
+
+export function parseCampaignQueryParam(raw: string | null): number | null {
+  if (!raw || !/^[1-9][0-9]{0,11}$/.test(raw.trim())) return null;
+  const parsed = Number(raw.trim());
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function parseCampaignAttribution(
+  raw: string | null,
+  eventId: number,
+  now = Date.now(),
+): number | null {
+  if (!raw) return null;
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (!data || typeof data !== "object") return null;
+    const item = data as { event_id?: unknown; campaign_id?: unknown; expires_at?: unknown };
+    if (
+      item.event_id !== eventId ||
+      typeof item.campaign_id !== "number" ||
+      !Number.isSafeInteger(item.campaign_id) ||
+      item.campaign_id < 1 ||
+      typeof item.expires_at !== "number" ||
+      item.expires_at <= now
+    ) return null;
+    return item.campaign_id;
+  } catch { return null; }
+}
 
 export function parseRegistrationDraft(raw: string | null, eventId: number,
   now = Date.now()): RegistrationDraft | null {

@@ -22,6 +22,11 @@ from app.bot.poller import (
 )
 from app.core.config import Settings
 from app.core.database import build_engine, build_session_factory
+from app.services.campaign_dispatch import (
+    dispatch_bot_campaign_messages,
+    dispatch_sms_campaign_messages,
+    reconcile_campaign_sms_statuses,
+)
 from app.services.event_message_dispatch import (
     dispatch_bot_event_messages,
     event_message_queue_health,
@@ -112,10 +117,23 @@ def run_event_message_worker(
     clients = build_enabled_clients(settings)
     try:
         sessions = build_session_factory(engine)
-        _run_event_message_loop(
-            lambda: dispatch_bot_event_messages(
+        def _dispatch_combined() -> dict[str, int]:
+            event_res = dispatch_bot_event_messages(
                 sessions, settings=settings, clients=clients, limit=limit,
-            ),
+            )
+            remaining = max(0, limit - event_res["claimed"])
+            if remaining == 0:
+                return event_res
+            camp_res = dispatch_bot_campaign_messages(
+                sessions, settings=settings, clients=clients, limit=remaining,
+            )
+            return {
+                key: event_res.get(key, 0) + camp_res.get(key, 0)
+                for key in ("recovered", "claimed", "sent", "failed", "unknown", "stale")
+            }
+
+        _run_event_message_loop(
+            _dispatch_combined,
             stop_event=stop_event,
             interval_seconds=interval_seconds,
         )
@@ -166,9 +184,18 @@ def run_sms_dispatch_once(settings: Settings, *, limit: int = 20) -> dict:
     engine = build_engine(settings.database_url.get_secret_value())
     try:
         with KavenegarClient.from_settings(settings) as client:
-            return dispatch_sms_event_messages(
-                build_session_factory(engine), settings=settings, client=client, limit=limit,
+            sessions = build_session_factory(engine)
+            event_res = dispatch_sms_event_messages(
+                sessions, settings=settings, client=client, limit=limit,
             )
+            remaining = max(0, limit - event_res["claimed"])
+            if remaining == 0:
+                return event_res
+            camp_res = dispatch_sms_campaign_messages(
+                sessions, settings=settings, client=client, limit=remaining,
+            )
+            keys = ("recovered", "claimed", "sent", "delivered", "failed", "unknown", "stale")
+            return {key: event_res.get(key, 0) + camp_res.get(key, 0) for key in keys}
     finally:
         engine.dispose()
 
@@ -179,9 +206,18 @@ def run_sms_status_once(settings: Settings, *, limit: int = 20) -> dict:
     engine = build_engine(settings.database_url.get_secret_value())
     try:
         with KavenegarClient.from_settings(settings) as client:
-            return reconcile_sms_statuses(
-                build_session_factory(engine), client=client, limit=limit,
+            sessions = build_session_factory(engine)
+            event_res = reconcile_sms_statuses(
+                sessions, client=client, limit=limit,
             )
+            remaining = max(0, limit - event_res["checked"])
+            if remaining == 0:
+                return event_res
+            camp_res = reconcile_campaign_sms_statuses(
+                sessions, client=client, limit=remaining,
+            )
+            keys = ("checked", "delivered", "failed", "sent", "unchanged", "errors", "expired")
+            return {key: event_res.get(key, 0) + camp_res.get(key, 0) for key in keys}
     finally:
         engine.dispose()
 

@@ -1,8 +1,10 @@
 """Synchronous Telegram Bot API client over httpx with HTTP(S) proxy and explicit timeouts."""
 
 import json
+import os
 from typing import Any
 from urllib.parse import urlparse
+from urllib.request import getproxies
 
 import httpx
 
@@ -31,6 +33,19 @@ def validate_http_proxy_url(proxy_url: str | None) -> str | None:
     return cleaned
 
 
+def _system_http_proxy() -> str | None:
+    for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        raw = os.environ.get(key)
+        if raw and raw.strip().startswith(("http://", "https://")):
+            return raw.strip()
+    proxies = getproxies()
+    for scheme in ("https", "http"):
+        raw = proxies.get(scheme)
+        if raw and raw.strip().startswith(("http://", "https://")):
+            return raw.strip()
+    return None
+
+
 class TelegramBotClient:
     platform: Platform = "telegram"
 
@@ -55,11 +70,16 @@ class TelegramBotClient:
             client_kwargs: dict[str, Any] = {
                 "timeout": DEFAULT_API_TIMEOUT,
                 "follow_redirects": False,
+                "trust_env": False,
             }
             if self.proxy_url is not None:
                 client_kwargs["proxy"] = self.proxy_url
-            if transport is not None:
+            elif transport is not None:
                 client_kwargs["transport"] = transport
+            else:
+                system_proxy = _system_http_proxy()
+                if system_proxy is not None:
+                    client_kwargs["proxy"] = system_proxy
             self._client = httpx.Client(**client_kwargs)
 
     @classmethod
@@ -187,6 +207,48 @@ class TelegramBotClient:
             raise BotDeliveryError("telegram_missing_message_id", permanent=False)
         return result["message_id"]
 
+    def send_photo_with_file_id(
+        self,
+        chat_id: int,
+        *,
+        photo: bytes | None = None,
+        photo_file_id: str | None = None,
+        filename: str = "poster.jpg",
+        caption: str | None = None,
+        reply_markup: dict | None = None,
+        parse_mode: str | None = None,
+    ) -> tuple[int, str | None]:
+        if photo_file_id:
+            payload: dict[str, Any] = {"chat_id": chat_id, "photo": photo_file_id}
+            if caption is not None:
+                payload["caption"] = caption
+            if parse_mode is not None:
+                payload["parse_mode"] = parse_mode
+            if reply_markup is not None:
+                payload["reply_markup"] = reply_markup
+            result = self._call_api("sendPhoto", json_body=payload)
+        else:
+            if photo is None:
+                raise ValueError("photo_or_file_id_required")
+            data: dict[str, Any] = {"chat_id": str(chat_id)}
+            if caption is not None:
+                data["caption"] = caption
+            if parse_mode is not None:
+                data["parse_mode"] = parse_mode
+            if reply_markup is not None:
+                data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
+            files = {"photo": (filename, photo, "image/jpeg")}
+            result = self._call_api("sendPhoto", data=data, files=files)
+        if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
+            raise BotDeliveryError("telegram_missing_message_id", permanent=False)
+        returned_file_id: str | None = photo_file_id
+        photos = result.get("photo")
+        if isinstance(photos, list) and photos:
+            last = photos[-1]
+            if isinstance(last, dict) and isinstance(last.get("file_id"), str):
+                returned_file_id = last["file_id"]
+        return result["message_id"], returned_file_id
+
     def send_photo(
         self,
         chat_id: int,
@@ -195,17 +257,17 @@ class TelegramBotClient:
         filename: str = "receipt.jpg",
         caption: str | None = None,
         reply_markup: dict | None = None,
+        parse_mode: str | None = None,
     ) -> int:
-        data: dict[str, Any] = {"chat_id": str(chat_id)}
-        if caption is not None:
-            data["caption"] = caption
-        if reply_markup is not None:
-            data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
-        files = {"photo": (filename, photo, "image/jpeg")}
-        result = self._call_api("sendPhoto", data=data, files=files)
-        if not isinstance(result, dict) or not isinstance(result.get("message_id"), int):
-            raise BotDeliveryError("telegram_missing_message_id", permanent=False)
-        return result["message_id"]
+        message_id, _ = self.send_photo_with_file_id(
+            chat_id,
+            photo=photo,
+            filename=filename,
+            caption=caption,
+            reply_markup=reply_markup,
+            parse_mode=parse_mode,
+        )
+        return message_id
 
     def edit_message_text(
         self,

@@ -34,9 +34,19 @@ export type Charge = { id: number; type: "entry" | "order"; description: string;
   amount: number; is_cancelled: boolean };
 
 export const registrationsApi = {
-  publicGroup: (eventId: number, companions: RegistrationMember[], requestId: string) =>
+  publicGroup: (
+    eventId: number,
+    companions: RegistrationMember[],
+    requestId: string,
+    campaignId?: number | null,
+  ) =>
     api<WebRegistrationResult>(`/public/events/${eventId}/register`, {
-      method: "POST", body: JSON.stringify({ request_id: requestId, companions }),
+      method: "POST",
+      body: JSON.stringify({
+        request_id: requestId,
+        companions,
+        ...(campaignId ? { campaign_id: campaignId } : {}),
+      }),
     }),
   adminAdd: (eventId: number, body: { guest_id: number } | RegistrationMember) =>
     api<{ id: number; event_id: number; status: string; attendance: string }>(

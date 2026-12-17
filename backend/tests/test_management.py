@@ -47,6 +47,7 @@ def management_environment(postgres_engine):
             auth_secret=SecretStr("a" * 64),
             public_origin=ORIGIN,
             environment="development",
+            otp_enabled=False,
             argon2_memory_cost=8192,
             argon2_time_cost=1,
             argon2_parallelism=1,

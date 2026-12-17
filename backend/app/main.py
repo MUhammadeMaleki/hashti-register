@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.api.admin.attendance import router as attendance_router
 from app.api.admin.bot_links import router as bot_links_router
+from app.api.admin.campaigns import router as campaigns_router
 from app.api.admin.cancellations import router as cancellations_router
 from app.api.admin.charges import router as charges_router
 from app.api.admin.event_messages import router as event_messages_router
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(management_router)
     application.include_router(events_router)
     application.include_router(event_messages_router)
+    application.include_router(campaigns_router)
     application.include_router(guests_router)
     application.include_router(public_router)
     application.include_router(registration_public_router)

@@ -67,6 +67,8 @@ export function AppShell({ kind, children }: { kind: "user" | "guest"; children:
           <Link className={`nav-link ${pathname.startsWith("/panel/payments") ? "active" : ""}`}
             href="/panel/payments"><NavIcon name="receipt" />بررسی رسیدها</Link> :
           <Link className={`nav-link ${accountSection === "#receipts" ? "active" : ""}`} href="/account#receipts"><NavIcon name="receipt" />پرداخت‌ها</Link>}
+        {kind === "user" && <Link className={`nav-link ${pathname.startsWith("/panel/campaigns") ? "active" : ""}`}
+          href="/panel/campaigns"><NavIcon name="campaign" />کمپین‌ها</Link>}
         {kind === "user" && <Link className={`nav-link ${pathname === "/panel/reports" ? "active" : ""}`}
           href="/panel/reports"><NavIcon name="reports" />گزارش‌ها</Link>}
         {kind === "user" &&
@@ -90,6 +92,7 @@ export function AppShell({ kind, children }: { kind: "user" | "guest"; children:
           pathname.startsWith("/panel/events") ? "هشتی‌ها" :
           pathname.startsWith("/panel/guests") || pathname === "/panel/import" ? "هشتی‌نشین‌ها" :
           pathname.startsWith("/panel/payments") ? "بررسی رسیدها" :
+          pathname.startsWith("/panel/campaigns") ? "کمپین‌ها" :
           pathname === "/panel/reports" ? "گزارش‌ها" :
           pathname === "/panel/locations" ? "کافه‌ها" :
           "نمای کلی"}</h1></div></div>}
@@ -110,7 +113,7 @@ function roleName(session: SessionInfo): string {
   return session.role === "super_admin" ? "مدیر هشتی" : "دبیر";
 }
 
-function NavIcon({ name }: { name: "home" | "events" | "location" | "people" | "wallet" | "receipt" | "reports" | "settings" }) {
+function NavIcon({ name }: { name: "home" | "events" | "location" | "people" | "wallet" | "receipt" | "campaign" | "reports" | "settings" }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {name === "home" && <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10Z" /><path d="M9 21v-7h6v7" /></>}
@@ -119,6 +122,7 @@ function NavIcon({ name }: { name: "home" | "events" | "location" | "people" | "
     {name === "people" && <><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0v2H3Z" /><circle cx="17" cy="8" r="2.5" /><path d="M17 14a5 5 0 0 1 4 5v1h-3" /></>}
     {name === "wallet" && <><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 9V5a2 2 0 0 1 2-2h13m3 9h-6a2 2 0 0 0 0 4h6" /></>}
     {name === "receipt" && <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" /><path d="M9 8h6m-6 4h6m-6 4h3" /></>}
+    {name === "campaign" && <><path d="m3 11 14-5v12L3 13v-2Z" /><path d="M17 8.5a3.5 3.5 0 0 1 0 7" /><path d="m6 14 1.5 5h2.5l-1-5" /></>}
     {name === "reports" && <><path d="M3 21h18" /><rect x="5" y="12" width="3" height="7" rx="1" /><rect x="11" y="8" width="3" height="11" rx="1" /><rect x="17" y="4" width="3" height="15" rx="1" /></>}
     {name === "settings" && <><circle cx="12" cy="12" r="3" /><path d="M10 3h4l.5 2.2 1.6.9 2.2-.7 2 3.4-1.7 1.6v1.8l1.7 1.6-2 3.4-2.2-.7-1.6.9L14 21h-4l-.5-2.2-1.6-.9-2.2.7-2-3.4 1.7-1.6v-1.8l-1.7-1.6 2-3.4 2.2.7 1.6-.9L10 3Z" /></>}
   </svg>;

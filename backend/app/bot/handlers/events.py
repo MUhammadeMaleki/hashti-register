@@ -24,9 +24,11 @@ from app.bot.messages import (
     persian_digits,
 )
 from app.models import Event
+from app.repositories import bot as bot_repo
 from app.repositories import events as events_repo
 from app.services.events import POSTER_DIR
 from app.services.public import public_event
+from app.services.registrations import record_campaign_bot_click
 
 TEHRAN_TZ = ZoneInfo("Asia/Tehran")
 MAX_CAPTION_LENGTH = 1024
@@ -134,6 +136,7 @@ def _send_event_detail(
     chat_id: int,
     user_id: int,
     event_id: int,
+    campaign_id: int | None = None,
 ) -> None:
     with session_factory() as session:
         detail, poster_path, error_code = load_open_event_for_bot(session, event_id)
@@ -169,7 +172,7 @@ def _send_event_detail(
         hosts=detail.get("hosts"),
         public_note=detail.get("public_note"),
     )
-    keyboard = event_detail_keyboard(detail["id"])
+    keyboard = event_detail_keyboard(detail["id"], campaign_id=campaign_id)
 
     if poster_path is not None:
         photo_bytes = poster_path.read_bytes()
@@ -229,6 +232,37 @@ def handle_events_update(
         answer_callback_safely(client, update.callback_query_id)
         _send_events_list(
             session_factory, client, platform=platform, chat_id=chat_id, user_id=user_id
+        )
+        return True
+
+    if data.startswith("cp:e:"):
+        parts = data.split(":")
+        if len(parts) != 4 or not parts[2].isdecimal() or not parts[3].isdecimal():
+            answer_callback_safely(client, update.callback_query_id, ERROR_MESSAGES["stale_button"])
+            return True
+        campaign_id = int(parts[2])
+        event_id = int(parts[3])
+        with session_factory() as session, session.begin():
+            links = bot_repo.active_links_for_platform_user(session, platform, user_id)
+            guest_link = next((link for link in links if link.actor_type == "guest"), None)
+            if guest_link is not None and guest_link.guest_id is not None:
+                record_campaign_bot_click(
+                    session,
+                    campaign_id=campaign_id,
+                    guest_id=guest_link.guest_id,
+                    platform=platform,
+                )
+        with locked_conversation(session_factory, platform=platform, chat_id=chat_id) as (_, h):
+            h.reset_to_idle()
+        answer_callback_safely(client, update.callback_query_id)
+        _send_event_detail(
+            session_factory,
+            client,
+            platform=platform,
+            chat_id=chat_id,
+            user_id=user_id,
+            event_id=event_id,
+            campaign_id=campaign_id,
         )
         return True
 

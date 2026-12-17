@@ -253,9 +253,20 @@ class Registration(Timestamped, Base):
             name="attendance_valid",
         ),
         CheckConstraint("source IN ('public', 'admin', 'telegram', 'bale')", name="source_valid"),
+        CheckConstraint(
+            "(source_campaign_id IS NULL AND source_campaign_channel IS NULL) OR "
+            "(source_campaign_id IS NOT NULL AND source_campaign_channel IS NOT NULL AND "
+            "source_campaign_channel IN ('telegram', 'bale', 'sms'))",
+            name="source_campaign_valid",
+        ),
         Index("ix_registrations_event_status", "event_id", "status"),
         Index("ix_registrations_guest_status", "guest_id", "status"),
         Index("ix_registrations_event_attendance", "event_id", "attendance"),
+        Index(
+            "ix_registrations_source_campaign",
+            "source_campaign_id",
+            postgresql_where=text("source_campaign_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -270,6 +281,10 @@ class Registration(Timestamped, Base):
         String(20), server_default=text("'pending'"), nullable=False
     )
     source: Mapped[str] = mapped_column(String(10), nullable=False)
+    source_campaign_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("campaigns.id", ondelete="SET NULL")
+    )
+    source_campaign_channel: Mapped[str | None] = mapped_column(String(16))
 
 
 class EventCharge(Timestamped, Base):

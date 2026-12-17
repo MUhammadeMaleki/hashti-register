@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 from alembic.config import Config
-from sqlalchemy import select
+from sqlalchemy import select, text
 from test_management import management_environment  # noqa: F401
 from test_payment_review import setup_admins
 
@@ -135,10 +135,14 @@ def test_backfill_only_untouched_upcoming_pending_registrations(management_envir
             event = Event(event_number=index + 1, title="مهاجرت", entry_fee=150, **kwargs)
             session.add(event)
             session.flush()
-            reg = Registration(event_id=event.id, guest_id=guest.id, source="public")
-            session.add(reg)
-            session.flush()
-            ids.append(reg.id)
+            reg_id = session.execute(
+                text(
+                    "INSERT INTO registrations (event_id, guest_id, source) "
+                    "VALUES (:event_id, :guest_id, 'public') RETURNING id"
+                ),
+                {"event_id": event.id, "guest_id": guest.id},
+            ).scalar_one()
+            ids.append(reg_id)
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")

@@ -2,16 +2,19 @@
 
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import (
     AuditLog,
+    Campaign,
+    CampaignDelivery,
     Event,
     EventCharge,
     Guest,
@@ -43,6 +46,55 @@ def _locked_event(session: Session, event_id: int, source: RegistrationSource) -
     return event
 
 
+def _resolve_campaign_attribution(
+    session: Session,
+    *,
+    campaign_id: int | None,
+    event_id: int,
+    guest_id: int,
+    channel: Literal["telegram", "bale", "sms"],
+) -> tuple[int | None, str | None]:
+    if campaign_id is None:
+        return None, None
+    campaign = session.get(Campaign, campaign_id)
+    if (
+        campaign is None
+        or campaign.kind != "event_invite"
+        or campaign.target_event_id != event_id
+        or campaign.confirmed_at is None
+    ):
+        return None, None
+    delivered = session.scalar(
+        select(CampaignDelivery.id).where(
+            CampaignDelivery.campaign_id == campaign_id,
+            CampaignDelivery.guest_id == guest_id,
+            CampaignDelivery.channel == channel,
+        )
+    )
+    if delivered is None:
+        return None, None
+    return campaign_id, channel
+
+
+def record_campaign_bot_click(
+    session: Session,
+    *,
+    campaign_id: int,
+    guest_id: int,
+    platform: Literal["telegram", "bale"],
+) -> None:
+    session.execute(
+        update(CampaignDelivery)
+        .where(
+            CampaignDelivery.campaign_id == campaign_id,
+            CampaignDelivery.guest_id == guest_id,
+            CampaignDelivery.channel == platform,
+            CampaignDelivery.clicked_at.is_(None),
+        )
+        .values(clicked_at=datetime.now(UTC))
+    )
+
+
 def _create_registration(
     session: Session,
     event: Event,
@@ -51,6 +103,8 @@ def _create_registration(
     guest_id: int | None,
     actor: Actor | None,
     source: RegistrationSource,
+    source_campaign_id: int | None = None,
+    source_campaign_channel: str | None = None,
 ) -> dict:
     phone = None
     if guest_id is None:
@@ -88,6 +142,8 @@ def _create_registration(
         status="active",
         attendance="pending",
         source=source,
+        source_campaign_id=source_campaign_id,
+        source_campaign_channel=source_campaign_channel,
     )
     registrations_repo.add(session, registration)
     registrations_repo.flush(session)
@@ -235,6 +291,7 @@ def register_bot(
     *,
     source: Literal["telegram", "bale"],
     batch_id: str,
+    campaign_id: int | None = None,
 ) -> dict:
     """Atomically register the linked bot guest and up to 19 companions."""
     if context.channel != source:
@@ -291,6 +348,13 @@ def register_bot(
                     detail={"code": "registration_cancelled", "index": index - 1},
                 )
 
+        attr_campaign_id, attr_channel = _resolve_campaign_attribution(
+            session,
+            campaign_id=campaign_id,
+            event_id=event_id,
+            guest_id=context.owner_guest_id,
+            channel=source,
+        )
         results: list[dict] = []
         created_members: list[dict] = []
         for member, guest, registration in zip(
@@ -310,6 +374,8 @@ def register_bot(
                     guest_id=guest.id if guest is not None else None,
                     actor=None,
                     source=source,
+                    source_campaign_id=attr_campaign_id,
+                    source_campaign_channel=attr_channel,
                 )
                 created_members.append(created)
                 result = {
@@ -423,6 +489,13 @@ def register_web(
                 raise HTTPException(
                     status_code=409, detail={"code": "registration_cancelled", "index": index - 1}
                 )
+        attr_campaign_id, attr_channel = _resolve_campaign_attribution(
+            session,
+            campaign_id=body.campaign_id,
+            event_id=event_id,
+            guest_id=context.owner_guest_id,
+            channel="sms",
+        )
         results = []
         created_members = []
         for member, guest, registration in zip([None, *normalized], guests, existing, strict=True):
@@ -436,6 +509,8 @@ def register_web(
                     guest_id=guest.id if guest else None,
                     actor=None,
                     source="public",
+                    source_campaign_id=attr_campaign_id,
+                    source_campaign_channel=attr_channel,
                 )
                 created_members.append(created)
                 result = {"status": "created", "registration_id": created["registration_id"]}

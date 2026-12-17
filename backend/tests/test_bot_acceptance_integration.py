@@ -133,7 +133,7 @@ def test_full_end_to_end_journey_registration_link_payment_review_settle_and_rev
     client.files["acc_jpg"] = jpg_bytes
     assert guest_bot.cb("py:start") == UpdateResult.PROCESSED
     assert guest_bot.cb(f"py:ev:{event_id}") == UpdateResult.PROCESSED
-    assert "۶۰۳۷-۰۰۰۰-۱۱۱۱-۲۲۲۲" in client.messages[-1]["text"]
+    assert "<code>6037-0000-1111-2222</code>" in client.messages[-1]["text"]
     assert guest_bot.msg("100000") == UpdateResult.PROCESSED
     assert (
         process_update(

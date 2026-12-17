@@ -2,6 +2,7 @@
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
+
 from alembic import op
 
 revision = "c8d4e2f1a609"

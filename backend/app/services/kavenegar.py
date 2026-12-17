@@ -44,6 +44,7 @@ class KavenegarClient:
             transport=transport,
             timeout=API_TIMEOUT,
             follow_redirects=False,
+            trust_env=False,
         )
 
     @classmethod

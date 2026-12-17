@@ -12,7 +12,11 @@ from app.api.dependencies import (
     require_event_secretary,
 )
 from app.schemas.event_content import (
-    ExecutiveReportUpdate, RelatedCreate, RelatedUpdate, ReportUpdate, VideoUpdate,
+    ExecutiveReportUpdate,
+    RelatedCreate,
+    RelatedUpdate,
+    ReportUpdate,
+    VideoUpdate,
 )
 from app.schemas.events import CreateEvent, LocationBody, SecretariesBody, UpdateEvent
 from app.services.auth import Actor
@@ -22,9 +26,9 @@ from app.services.event_content import (
     delete_gallery_image,
     delete_related,
     executive_report_view,
+    update_executive_report,
     update_related,
     update_report,
-    update_executive_report,
     update_video,
 )
 from app.services.event_content_media import (

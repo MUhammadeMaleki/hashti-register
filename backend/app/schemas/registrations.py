@@ -18,6 +18,7 @@ class GroupBody(StrictBody):
 class WebRegistrationBody(StrictBody):
     request_id: UUID
     companions: list[Member] = Field(default_factory=list, max_length=19)
+    campaign_id: int | None = Field(default=None, gt=0)
 
 
 class AdminRegistration(StrictBody):
