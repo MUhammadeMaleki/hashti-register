@@ -10,6 +10,7 @@ from test_management import ORIGIN, login, management_environment, write_headers
 
 from app.core.database import build_session_factory
 from app.main import create_app
+from app.models import EventContent
 from app.schemas.event_content import ReportUpdate, VideoUpdate
 from app.seed import bootstrap_admin
 
@@ -87,11 +88,12 @@ def test_event_content_endpoints_are_independent(management_environment):  # noq
         assert client.get(f"/api/public/events/{event_id}").json()["content"]["gallery"] == []
 
         executive = {
-            key: {"text": "یادداشت داخلی", "quality": "average"}
-            for key in (
-                "media_execution", "media_playback", "participants_quality",
-                "conversation_quality", "cafe_quality",
-            )
+            "media_execution": {"text": "یادداشت رسانه", "quality": "very_good"},
+            "media_playback": {"text": "یادداشت پخش", "quality": "good"},
+            "participants_quality": {"text": "یادداشت مهمانان", "quality": "average"},
+            "conversation_quality": {"text": "یادداشت گفت‌وگو", "quality": "bad"},
+            "cafe_quality": {"text": "یادداشت کافه", "quality": "very_bad"},
+            "facilitation_quality": {"text": "یادداشت تسهیلگری", "quality": "very_good"},
         }
         saved_executive = client.patch(
             f"/api/admin/events/{event_id}/executive-report",
@@ -103,6 +105,22 @@ def test_event_content_endpoints_are_independent(management_environment):  # noq
         assert client.patch(
             f"/api/admin/events/{event_id}/executive-report", json=executive,
         ).status_code == 403
+
+        # Legacy 5-box / 3-state saved payload normalizes cleanly on read & re-save.
+        with build_session_factory(engine)() as session, session.begin():
+            content_row = session.get(EventContent, event_id)
+            assert content_row is not None
+            content_row.executive_report = {
+                "media_execution": {"text": "قدیمی خوب", "quality": "desirable"},
+                "media_playback": {"text": "قدیمی بد", "quality": "undesirable"},
+                "participants_quality": {"text": "قدیمی وسط", "quality": "average"},
+                "conversation_quality": {"text": "", "quality": None},
+                "cafe_quality": {"text": "", "quality": None},
+            }
+        legacy_loaded = client.get(f"/api/admin/events/{event_id}").json()["executive_report"]
+        assert legacy_loaded["media_execution"] == {"text": "قدیمی خوب", "quality": "good"}
+        assert legacy_loaded["media_playback"] == {"text": "قدیمی بد", "quality": "bad"}
+        assert legacy_loaded["facilitation_quality"] == {"text": "", "quality": None}
 
         report = client.patch(
             f"{path}/report",

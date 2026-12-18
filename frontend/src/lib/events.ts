@@ -7,8 +7,9 @@ export type ReportDocument = { blocks: ReportBlock[] };
 export type EventReport = {
   title: string | null; document: ReportDocument | null; audio_url: string | null;
 };
+export type ExecutiveQuality = "very_good" | "good" | "average" | "bad" | "very_bad";
 export type ExecutiveReportItem = {
-  text: string; quality: "desirable" | "average" | "undesirable" | null;
+  text: string; quality: ExecutiveQuality | null;
 };
 export type ExecutiveReport = {
   media_execution: ExecutiveReportItem;
@@ -16,6 +17,7 @@ export type ExecutiveReport = {
   participants_quality: ExecutiveReportItem;
   conversation_quality: ExecutiveReportItem;
   cafe_quality: ExecutiveReportItem;
+  facilitation_quality: ExecutiveReportItem;
 };
 export type EventVideo = {
   title: string | null; summary: string | null; image_url: string | null;

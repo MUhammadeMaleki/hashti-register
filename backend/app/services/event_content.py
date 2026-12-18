@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from app.models import EventContent, EventGalleryImage, EventRelatedContent
 from app.repositories import events as events_repo
 from app.schemas.event_content import (
+    EXECUTIVE_REPORT_KEYS,
+    LEGACY_EXECUTIVE_QUALITY_MAP,
     ExecutiveReportUpdate,
     RelatedCreate,
     RelatedUpdate,
@@ -112,9 +114,26 @@ def update_report(session: Session, event_id: int, body: ReportUpdate, actor: Ac
     return content_view(session, event_id)["report"]
 
 
+def _normalize_executive_report(raw: dict | None) -> dict | None:
+    if raw is None:
+        return None
+    normalized: dict[str, dict[str, str | None]] = {}
+    for key in EXECUTIVE_REPORT_KEYS:
+        item = raw.get(key) if isinstance(raw.get(key), dict) else {}
+        text = item.get("text")
+        quality = item.get("quality")
+        if isinstance(quality, str):
+            quality = LEGACY_EXECUTIVE_QUALITY_MAP.get(quality, quality)
+        normalized[key] = {
+            "text": text if isinstance(text, str) else "",
+            "quality": quality if isinstance(quality, str) else None,
+        }
+    return normalized
+
+
 def executive_report_view(session: Session, event_id: int) -> dict | None:
     content = session.get(EventContent, event_id)
-    return content.executive_report if content else None
+    return _normalize_executive_report(content.executive_report if content else None)
 
 
 def update_executive_report(

@@ -77,14 +77,36 @@ class ReportUpdate(StrictBody):
         return optional_web_url(value, mp3=True)
 
 
+EXECUTIVE_REPORT_KEYS = (
+    "media_execution",
+    "media_playback",
+    "participants_quality",
+    "conversation_quality",
+    "cafe_quality",
+    "facilitation_quality",
+)
+LEGACY_EXECUTIVE_QUALITY_MAP = {
+    "desirable": "good",
+    "undesirable": "bad",
+}
+ExecutiveQuality = Literal["very_good", "good", "average", "bad", "very_bad"]
+
+
 class ExecutiveReportItem(StrictBody):
     text: str = Field(default="", max_length=5000)
-    quality: Literal["desirable", "average", "undesirable"] | None = None
+    quality: ExecutiveQuality | None = None
 
     @field_validator("text")
     @classmethod
     def trim_text(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("quality", mode="before")
+    @classmethod
+    def map_legacy_quality(cls, value: object) -> object:
+        if isinstance(value, str):
+            return LEGACY_EXECUTIVE_QUALITY_MAP.get(value, value)
+        return value
 
 
 class ExecutiveReportUpdate(StrictBody):
@@ -93,6 +115,7 @@ class ExecutiveReportUpdate(StrictBody):
     participants_quality: ExecutiveReportItem
     conversation_quality: ExecutiveReportItem
     cafe_quality: ExecutiveReportItem
+    facilitation_quality: ExecutiveReportItem = Field(default_factory=ExecutiveReportItem)
 
 
 class VideoUpdate(StrictBody):
